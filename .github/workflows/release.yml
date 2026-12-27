@@ -1,8 +1,8 @@
-name: Publish Rusty for Linux and Windows
+name: Publish Rusty for Linux, Windows and Android TV
 on:
   push:
-    branches: [main, vault-0.6.4-check]
-    paths: ['dist/**','windows/**','linux/**','vault/**','tools/**','.github/workflows/release.yml']
+    branches: [main, android-0.6.5-check]
+    paths: ['dist/**','windows/**','linux/**','vault/**','android/**','tools/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -28,8 +28,12 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
           win_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' windows/Cargo.toml)
-          [[ "$version" == "$win_version" ]] || { echo "Both platform versions must match; refusing a partial release."; exit 1; }
+          [[ "$version" == "$win_version" ]] || { echo "All platform versions must match; refusing a partial release."; exit 1; }
           printf '%s  %s\n' "$digest" "dist/rusty-$version-x86_64.AppImage" | sha256sum --check
+          read -r av ad < dist/latest-android.txt
+          android_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' android/native/Cargo.toml)
+          [[ "$version" == "$av" && "$version" == "$android_version" && "$ad" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$ad" "dist/rusty-$version-android.apk" | sha256sum --check
           echo "version=$version" >> "$GITHUB_OUTPUT"
           # Special migration: 0.6.0 Windows has already passed Windows CI and is immutable.
           # Reuse the exact tested bytes rather than replacing an already-distributed build.
@@ -149,9 +153,48 @@ jobs:
         with:
           name: rusty-windows-x86_64
           path: windows/out/
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify native Rust core and TV APK
+        run: |
+          cargo test --manifest-path android/native/Cargo.toml --release --locked
+          read -r version hash < dist/latest-android.txt
+          sdkmanager "build-tools;35.0.0"
+          python3 android/tools/verify-apk.py "dist/rusty-$version-android.apk" "$version" "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Android TV 10 real runtime test
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "system-images;android-29;android-tv;x86"
+          echo no | avdmanager create avd --force --name rusty-tv --package "system-images;android-29;android-tv;x86"
+          if [[ -e /dev/kvm ]]; then sudo chmod a+rw /dev/kvm; fi
+          "$ANDROID_HOME/emulator/emulator" -avd rusty-tv -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 2048 -cores 2 > /tmp/rusty-emulator.log 2>&1 &
+          emu=$!
+          trap 'adb emu kill || true; kill "$emu" 2>/dev/null || true; cat /tmp/rusty-emulator.log | tail -60' EXIT
+          timeout 300 adb wait-for-device
+          timeout 300 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          mkdir -p /tmp/rusty-tv-page
+          printf '<!doctype html><title>Rusty TV smoke OK</title><p>Rusty TV smoke OK</p>' >/tmp/rusty-tv-page/index.html
+          python3 -m http.server 18767 --bind 127.0.0.1 --directory /tmp/rusty-tv-page &
+          adb reverse tcp:18767 tcp:18767
+          read -r version hash < dist/latest-android.txt
+          export RUSTY_ANDROID_APK="$PWD/dist/rusty-$version-android.apk"
+          python3 android/tools/test-tv.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rusty-android-tv-smoke
+          path: 'tv-*.png'
   publish:
-    needs: [prepare, windows]
-    if: always() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    needs: [prepare, windows, android]
+    if: always() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' && needs.android.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -173,6 +216,11 @@ jobs:
           linux="dist/rusty-$v-x86_64.AppImage"
           win="windows/out/rusty-$v-windows-x86_64.exe"
           wmanifest=windows/out/latest-windows.txt
+          apk="dist/rusty-$v-android.apk"
+          amanifest=dist/latest-android.txt
+          read -r av ad < "$amanifest"
+          [[ "$av" == "$v" && "$ad" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$ad" "$apk" | sha256sum --check
           read -r lv ld < dist/latest.txt
           read -r wv wd < <(tr -d '\r' < "$wmanifest")
           [[ "$lv" == "$v" && "$wv" == "$v" && "$ld" =~ ^[a-f0-9]{64}$ && "$wd" =~ ^[a-f0-9]{64}$ ]]
@@ -185,7 +233,7 @@ jobs:
             read -r av ad < already/latest.txt
             [[ "$av" == "$v" && "$ad" == "$ld" ]]
             assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
-            for path in "$win" "$wmanifest"; do
+            for path in "$win" "$wmanifest" "$apk" "$amanifest"; do
               filename=$(basename "$path")
               if grep -Fxq "$filename" <<< "$assets"; then
                 gh release download "$tag" --pattern "$filename" --dir already
@@ -195,7 +243,7 @@ jobs:
               fi
             done
           else
-            gh release create "$tag" "$linux" dist/latest.txt "$win" "$wmanifest" --target "$GITHUB_SHA" --title "rusty $v" --notes "Linux x86_64 (AppImage) • Windows 10/11 x64 (EXE, WebView2 Runtime). Both SHA-256 manifests included." --latest
+            gh release create "$tag" "$linux" dist/latest.txt "$win" "$wmanifest" "$apk" "$amanifest" --target "$GITHUB_SHA" --title "rusty $v" --notes "Linux x86_64 AppImage • Windows 10/11 x64 EXE • Android TV / GP OS APK (Android 8+, ARM32/ARM64/x86/x64). SHA-256 manifests included." --latest
           fi
           # 0.6.0 Windows already uses this fixed alias, keep it current as a compatibility mirror.
           # It stays prerelease and cannot replace the main Linux/Windows stable release.
@@ -207,8 +255,10 @@ jobs:
           gh release upload windows-latest "$wmanifest" --clobber
           # Verify BOTH stable assets and manifests directly from GitHub after publication.
           mkdir -p verified
-          gh release download "$tag" --pattern "$(basename "$linux")" --pattern "$(basename "$win")" --pattern latest.txt --pattern latest-windows.txt --dir verified
+          gh release download "$tag" --pattern "$(basename "$linux")" --pattern "$(basename "$win")" --pattern "$(basename "$apk")" --pattern latest.txt --pattern latest-windows.txt --pattern latest-android.txt --dir verified
           printf '%s  %s\n%s  %s\n' "$ld" "verified/$(basename "$linux")" "$wd" "verified/$(basename "$win")" | sha256sum --check
           cmp dist/latest.txt verified/latest.txt
           cmp "$wmanifest" verified/latest-windows.txt
+          cmp "$amanifest" verified/latest-android.txt
+          printf '%s  %s\n' "$ad" "verified/$(basename "$apk")" | sha256sum --check
           gh release view "$tag" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'

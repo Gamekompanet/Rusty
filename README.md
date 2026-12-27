@@ -27,3 +27,6 @@
 При выпуске новой версии обновите код Windows (версию в windows/Cargo.toml и Cargo.lock) и проверенный Linux AppImage с dist/latest.txt одним коммитом. GitHub Actions проверяет совпадение номеров версий, целостность Linux, компилирует и тестирует Windows. Если одна платформа не готова, общий релиз не публикуется. Исходный Linux 0.6.0 в этом репозитории отсутствует; workflow принимает готовый проверенный AppImage, а не компилирует его автоматически. Не заменяйте существующие стабильные версии: увеличивайте номер.
 
 Windows 0.6.0 читает отдельный совместимый псевдоним windows-latest, который зеркало обновляет после выхода общего релиза. Linux продолжает читать latest.txt общего стабильного релиза.
+
+## Android TV / GP OS
+Rusty 0.6.5 introduces an Android APK for Android 8+ TV devices, using a native Android interface and shared Rust vault core. See [Android README](android/README.md). Every full release includes matching Linux, Windows and Android artifacts with SHA-256 manifests.
