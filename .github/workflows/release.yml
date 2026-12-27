@@ -57,6 +57,11 @@ jobs:
             chmod +x dist/rusty-0.6.0-x86_64.AppImage
             xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.0-x86_64.AppImage screenshots/before
           fi
+      - name: Check Windows home layout at three sizes (Chromium)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/rusty-ui-venv"
+          "$RUNNER_TEMP/rusty-ui-venv/bin/pip" install --quiet playwright
+          "$RUNNER_TEMP/rusty-ui-venv/bin/python" tools/test-windows-home.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

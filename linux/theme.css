@@ -78,3 +78,7 @@ notebook > header > tabs > tab button#close:hover {background:#424451;color:#fff
 }
 #sky #site:hover,#sky combobox button:hover {background:#443641;border-color:#ff935e}
 #sky combobox button:disabled {color:#c3becb;opacity:.8}
+/* Maintain a deliberate separation between the search field and arrow. */
+#sky entry {margin:0 6px 0 0}
+tooltip,tooltip.background {background-color:#2b2d36;color:#f5f2f1;border:1px solid #494a56;border-radius:8px;padding:5px;box-shadow:none}
+tooltip label {color:#f5f2f1}

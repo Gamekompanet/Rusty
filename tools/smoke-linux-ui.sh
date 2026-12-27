@@ -25,8 +25,13 @@ done
 [[ -n "$wid" ]] || { cat "$out/browser.log"; exit 1; }
 xdotool windowfocus --sync "$wid"
 xdotool windowsize --sync "$wid" 1180 760
+xdotool mousemove --window "$wid" 20 110
 sleep 1
 import -window "$wid" "$out/home-1180.png"
+xdotool mousemove --window "$wid" 640 436
+sleep 1.4
+import -window "$wid" "$out/hover-1180.png"
+xdotool mousemove --window "$wid" 20 110
 xdotool windowsize --sync "$wid" 850 600
 sleep 1
 import -window "$wid" "$out/home-850.png"
