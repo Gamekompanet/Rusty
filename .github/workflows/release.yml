@@ -119,9 +119,10 @@ jobs:
             $proc = Start-Process (Resolve-Path target/release/rusty-windows.exe) -ArgumentList "--smoke" -PassThru
             if (-not $proc.WaitForExit(60000)) {
               Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              Get-Content "$env:TEMP/rusty-smoke-$($proc.Id)/startup-error.txt" -ErrorAction SilentlyContinue
               throw "Browser smoke test timed out"
             }
-            if ($proc.ExitCode -ne 0) { throw "Browser smoke test returned $($proc.ExitCode)" }
+            if ($proc.ExitCode -ne 0) { Get-Content "$env:TEMP/rusty-smoke-$($proc.Id)/startup-error.txt" -ErrorAction SilentlyContinue; throw "Browser smoke test returned $($proc.ExitCode)" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
           }
@@ -129,8 +130,8 @@ jobs:
         run: |
           $proc = Start-Process (Resolve-Path target/release/rusty-windows.exe) -ArgumentList "--vault-smoke" -PassThru
           try {
-            if (-not $proc.WaitForExit(90000)) { throw "Password vault UI smoke test timed out" }
-            if ($proc.ExitCode -ne 0) { throw "Password vault UI smoke test returned $($proc.ExitCode)" }
+            if (-not $proc.WaitForExit(90000)) { Get-Content "$env:TEMP/rusty-smoke-$($proc.Id)/startup-error.txt" -ErrorAction SilentlyContinue; throw "Password vault UI smoke test timed out" }
+            if ($proc.ExitCode -ne 0) { Get-Content "$env:TEMP/rusty-smoke-$($proc.Id)/startup-error.txt" -ErrorAction SilentlyContinue; throw "Password vault UI smoke test returned $($proc.ExitCode)" }
           } finally {
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
             Remove-Item -Recurse -Force "$env:TEMP/rusty-smoke-$($proc.Id)" -ErrorAction SilentlyContinue

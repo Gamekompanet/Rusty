@@ -29,6 +29,7 @@ impl App{
  pub fn vault_command(&mut self,cmd:&str,value:String){
    let value=Zeroizing::new(value);
    if self.panel!="vault"{return}
+   if !self.vault_privacy{self.vault_reply(serde_json::json!({"mode":"unavailable","error":if self.settings.lang=="en"{"Update Microsoft Edge WebView2 Runtime to use the vault safely."}else{"Обновите Microsoft Edge WebView2 Runtime для безопасного доступа к хранилищу."}}));return}
    self.vault_activity=Instant::now();
    match cmd{
     "vault_status"=>self.vault_status(),
