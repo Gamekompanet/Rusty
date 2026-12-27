@@ -1,0 +1,23 @@
+name: Prepare Linux 0.6.6
+on:
+  push:
+    branches: [pack-linux-066]
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          which mksquashfs || (sudo apt-get update -qq && sudo apt-get install -y squashfs-tools)
+          bash tools/repack-066.sh
+          cat dist/latest.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-066
+          path: |
+            dist/rusty-0.6.6-x86_64.AppImage
+            dist/latest.txt
