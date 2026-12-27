@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Actual Rusty GTK settings flow on a disposable profile.
+set -euo pipefail
+app=$(realpath "$1")
+out=$(realpath -m "$2")
+root=$(realpath "$(dirname "$0")")
+mkdir -p "$out"
+profile=$(mktemp -d)
+export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" GDK_BACKEND=x11 NO_AT_BRIDGE=0
+mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
+fixture="$profile/test-wallpaper.png"
+convert -size 960x540 gradient:'#136b8c-#17223c' "$fixture"
+pid=""
+stop(){ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;pid="";fi; }
+cleanup(){ stop;rm -rf "$profile"; }
+trap cleanup EXIT
+start(){
+ "$app" --appimage-extract-and-run >> "$out/browser.log" 2>&1 & pid=$!
+ wid=""
+ for _ in $(seq 1 50);do wid=$(xdotool search --onlyvisible --name 'rusty' 2>/dev/null|tail -1||true);[[ -n "$wid" ]]&&break;sleep .25;done
+ [[ -n "$wid" ]]||{ cat "$out/browser.log";exit 1; }
+ xdotool windowfocus --sync "$wid"
+ xdotool windowsize --sync "$wid" 1180 760
+ sleep 1
+}
+click_accessible(){
+ read -r x y < <(/usr/bin/python3 "$root/find-accessible.py" "$1")
+ xdotool mousemove "$x" "$y" click 1
+ sleep .4
+}
+open_theme(){
+ xdotool mousemove --window "$wid" 1108 26 click 1
+ sleep 1.4
+ import -window "$wid" "$out/settings.png"
+ grep -q 'rusty appearance: settings entry added' "$out/browser.log"
+ click_accessible 'Тема оформления'
+ dialog=""
+ for _ in $(seq 1 30);do dialog=$(xdotool search --onlyvisible --name 'Тема оформления Rusty' 2>/dev/null|tail -1||true);[[ -n "$dialog" ]]&&break;sleep .25;done
+ [[ -n "$dialog" ]]||{ cat "$out/browser.log";exit 1; }
+ xdotool windowfocus --sync "$dialog"
+ import -window "$dialog" "$out/theme-dialog.png"
+}
+start
+open_theme
+click_accessible 'Код цвета'
+xdotool key ctrl+a
+xdotool type '#42a5f5'
+click_accessible 'Выбрать обои'
+# GTK file chooser supports direct selection via its location entry.
+sleep .7
+xdotool key ctrl+l
+xdotool type --clearmodifiers "$fixture"
+xdotool key Return
+sleep 1
+click_accessible 'Применить'
+sleep 1.2
+conf="$XDG_DATA_HOME/rusty/appearance.conf"
+grep -Fx 'accent=#42a5f5' "$conf"
+grep -Fx 'wallpaper=1' "$conf"
+test -s "$XDG_DATA_HOME/rusty/wallpaper.png"
+import -window "$wid" "$out/custom-theme.png"
+stop
+start
+import -window "$wid" "$out/persisted-theme.png"
+grep -Fx 'accent=#42a5f5' "$conf"
+grep -Fx 'wallpaper=1' "$conf"
+open_theme
+click_accessible 'Сбросить'
+sleep 1
+grep -Fx 'accent=#ff935e' "$conf"
+grep -Fx 'wallpaper=0' "$conf"
+import -window "$wid" "$out/reset-theme.png"
+if grep -E 'Gtk-CRITICAL|rusty appearance: CSS rejected|Theme parsing error' "$out/browser.log";then echo 'Inspect GTK diagnostics';exit 1;fi
+echo 'Linux appearance: native settings and dialog, file picker, color, saved wallpaper, restart and reset verified.'

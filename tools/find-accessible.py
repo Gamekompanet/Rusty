@@ -1,0 +1,21 @@
+"""Find the coordinates of a visible GTK accessibility node by its accessible name."""
+import sys,time,pyatspi
+name=sys.argv[1]
+def walk(node,depth=0):
+    if depth>20:return
+    try:
+        if node.name and (node.name==name or node.name.startswith(name)) and node.getState().contains(pyatspi.STATE_SHOWING):
+            e=node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+            if e.width>0 and e.height>0:
+                yield (e.x+e.width//2,e.y+e.height//2)
+        for i in range(node.childCount):
+            child=node.getChildAtIndex(i)
+            if child is not None:yield from walk(child,depth+1)
+    except Exception: return
+for _ in range(60):
+    try:
+        for tip in walk(pyatspi.Registry.getDesktop(0)):
+            print(*tip);sys.exit(0)
+    except Exception:pass
+    time.sleep(.25)
+raise SystemExit("Visible accessible node not found: "+name)

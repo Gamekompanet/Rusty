@@ -1,7 +1,7 @@
 name: Publish Rusty for Linux and Windows
 on:
   push:
-    branches: [main, visual-0.6.2-check]
+    branches: [main, theme-0.6.3-check]
     paths: ['dist/**','windows/**','linux/**','tools/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
@@ -46,7 +46,7 @@ jobs:
       - name: Install Linux GUI test dependencies
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libwebkit2gtk-4.1-0 librsvg2-common fonts-dejavu-core xvfb xauth xdotool imagemagick
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libwebkit2gtk-4.1-0 librsvg2-common fonts-dejavu-core xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core python3-pyatspi
       - name: Linux visual and browser smoke test
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -57,6 +57,11 @@ jobs:
             chmod +x dist/rusty-0.6.0-x86_64.AppImage
             xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.0-x86_64.AppImage screenshots/before
           fi
+      - name: Linux actual appearance settings and persistence
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-theme.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/linux-appearance
       - name: Check Windows home layout at four sizes (Chromium)
         run: |
           python3 -m venv "$RUNNER_TEMP/rusty-ui-venv"
