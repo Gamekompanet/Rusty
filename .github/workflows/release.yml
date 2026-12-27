@@ -1,12 +1,12 @@
 name: Publish Rusty for Linux and Windows
 on:
   push:
-    branches: [main]
-    paths: ['dist/**','windows/**','.github/workflows/release.yml']
+    branches: [main, visual-0.6.1-check]
+    paths: ['dist/**','windows/**','linux/**','tools/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: rusty-unified-release
+concurrency: rusty-unified-release-${{ github.ref }}
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -43,8 +43,27 @@ jobs:
           else
             echo "reuse=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Install Linux GUI test dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libwebkit2gtk-4.1-0 librsvg2-common fonts-dejavu-core xvfb xauth xdotool imagemagick
+      - name: Linux visual and browser smoke test
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x "dist/rusty-$VERSION-x86_64.AppImage"
+          xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/new
+          if [[ "$VERSION" == "0.6.1" ]]; then
+            chmod +x dist/rusty-0.6.0-x86_64.AppImage
+            xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.0-x86_64.AppImage screenshots/before
+          fi
       - uses: actions/upload-artifact@v4
-        if: steps.version.outputs.reuse == 'true'
+        if: always()
+        with:
+          name: rusty-linux-ui
+          path: screenshots/
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.reuse == 'true' 
         with:
           name: rusty-windows-x86_64
           path: windows/out/
@@ -97,7 +116,7 @@ jobs:
           path: windows/out/
   publish:
     needs: [prepare, windows]
-    if: always() && needs.prepare.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    if: always() && github.ref == 'refs/heads/main' && needs.prepare.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
