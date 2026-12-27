@@ -9,7 +9,12 @@ profile=$(mktemp -d)
 export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" GDK_BACKEND=x11 NO_AT_BRIDGE=0
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 openbox --sm-disable > "$out/window-manager.log" 2>&1 & wm=$!
-sleep .7
+# Openbox may take longer on a loaded hosted runner. Wait for the EWMH handshake.
+for _ in $(seq 1 35); do
+  if xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id # 0x'; then break; fi
+  sleep .2
+done
+sleep .5
 pid=""
 stop(){
  if [[ -n "${wid:-}" ]];then
@@ -30,7 +35,9 @@ start(){
  wid=""
  for _ in $(seq 1 50);do wid=$(xdotool search --onlyvisible --name 'rusty$' 2>/dev/null|tail -1||true);[[ -n "$wid" ]]&&break;sleep .25;done
  [[ -n "$wid" ]]||{ cat "$out/browser.log";exit 1; }
- xdotool windowraise "$wid"; xdotool windowactivate --sync "$wid"
+ xdotool windowraise "$wid"
+ for _ in $(seq 1 15);do if xdotool windowactivate --sync "$wid";then break;fi;sleep .3;done
+ xdotool windowfocus --sync "$wid"
  xdotool windowmove --sync "$wid" 0 0
  xdotool windowsize --sync "$wid" 1180 760
  sleep 1
