@@ -43,9 +43,15 @@ def close_keyboard():
 def screen(name):
     with open(name,'wb') as f:subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True,timeout=15)
 apk=os.environ['RUSTY_ANDROID_APK']
+print(adb('install','-r','dist/rusty-0.6.5-android.apk'))
 print(adb('install','-r',apk))
 print(adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LEANBACK_LAUNCHER','-n','com.gamekompanet.rusty/.MainActivity'))
 find('Пароли','Button',60);find('Настройки','Button');screen('tv-home.png')
+click('Настройки','Button');find('Тема и обои   ›','Button');screen('tv-settings.png')
+click('Тема и обои   ›','Button');find('Применить цвет','Button');screen('tv-theme.png')
+key(4);time.sleep(.6);key(4);time.sleep(.6)
+click('Новая вкладка','Button');find('Вкладка 2','Button')
+click('Закрыть вкладку','Button');find('Вкладка 1','Button')
 # D-pad/menu key leads to the native search/address field; remote typing reaches a real local WebView page.
 key(82)
 n=find('Поиск или адрес сайта','EditText')
