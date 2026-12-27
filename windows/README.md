@@ -10,3 +10,5 @@ The executable embeds the original Linux Rusty icon as native Windows resources,
 
 ## Appearance 0.6.3
 Settings → Appearance contains the theme accent (color picker, hex and presets), local new-tab wallpaper file picker and default reset. Only a browser-local, normalized image is stored in the user's Rusty profile. The image is never sent to any server. The renderer hides the standard landscape and sun when custom wallpaper is active; a subtle contrast overlay keeps the controls legible. The HTML UI test verifies actual file selection and generated data URL, accent styling, wallpaper visibility and reset; native unit tests cover profile persistence.
+
+Version 0.6.4: toolbar key button opens the encrypted local vault. The private UI WebView2 has autofill/password saving and devtools disabled; browser tabs do not receive vault IPC. See ../vault/README.md for the format and caveats.

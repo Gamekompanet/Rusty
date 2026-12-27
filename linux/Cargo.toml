@@ -1,0 +1,13 @@
+[package]
+name = "rusty-theme"
+version = "0.6.4"
+edition = "2021"
+[lib]
+path = "theme_module.rs"
+crate-type = ["cdylib"]
+[dependencies]
+rusty-vault = {path="../vault"}
+zeroize = {version="1"}
+[profile.release]
+opt-level = 2
+strip = "symbols"

@@ -1,8 +1,8 @@
 name: Publish Rusty for Linux and Windows
 on:
   push:
-    branches: [main, theme-0.6.3-check]
-    paths: ['dist/**','windows/**','linux/**','tools/**','.github/workflows/release.yml']
+    branches: [main, vault-0.6.4-check]
+    paths: ['dist/**','windows/**','linux/**','vault/**','tools/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -62,6 +62,12 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-theme.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/linux-appearance
+      - name: Test encrypted vault core and native Linux interface
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cargo test --manifest-path vault/Cargo.toml --locked --release
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-vault.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/linux-vault
       - name: Check Windows home layout at four sizes (Chromium)
         if: always()
         run: |
@@ -93,6 +99,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Compile and unit-test
         run: |
+          cargo test --manifest-path ../vault/Cargo.toml --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --release
@@ -116,6 +124,16 @@ jobs:
             if ($proc.ExitCode -ne 0) { throw "Browser smoke test returned $($proc.ExitCode)" }
           } finally {
             Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Real WebView2 password vault smoke test
+        run: |
+          $proc = Start-Process (Resolve-Path target/release/rusty-windows.exe) -ArgumentList "--vault-smoke" -PassThru
+          try {
+            if (-not $proc.WaitForExit(90000)) { throw "Password vault UI smoke test timed out" }
+            if ($proc.ExitCode -ne 0) { throw "Password vault UI smoke test returned $($proc.ExitCode)" }
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Recurse -Force "$env:TEMP/rusty-smoke-$($proc.Id)" -ErrorAction SilentlyContinue
           }
       - name: Package verified Windows build
         env:

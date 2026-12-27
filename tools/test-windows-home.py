@@ -61,5 +61,29 @@ with sync_playwright() as pw:
    p.evaluate('window.applyTheme({accent:"#ff935e",wallpaper:null})')
    assert not p.locator('#body').evaluate("(e)=>e.classList.contains('custom-wallpaper')")
    print('Windows appearance UI: accent, local file selection, wallpaper and reset verified.')
+   p.get_by_role('button',name='Пароли').click()
+   assert p.evaluate("window.ipc.calls.some(c=>c.cmd==='panel'&&c.value==='vault')")
+   p.evaluate('s=>window.setState({...s,panel:"vault"})',state)
+   p.evaluate('window.vaultUpdate({mode:"create"})')
+   p.locator('#masterPassword').fill('disposable test master')
+   p.locator('#masterConfirm').fill('disposable test master')
+   p.get_by_role('button',name='Создать',exact=True).click()
+   assert p.evaluate("window.ipc.calls.some(c=>c.cmd==='vault_unlock')")
+   assert p.locator('#masterPassword').input_value()==''
+   p.evaluate('window.vaultUpdate({mode:"list",titles:[]})')
+   p.get_by_role('button',name='+ Добавить',exact=True).click()
+   p.locator('#vault-title').fill('Test entry')
+   p.locator('#vault-password').fill('test-only-secret')
+   assert p.locator('#vault-password').get_attribute('type')=='password'
+   p.get_by_role('button',name='Сохранить',exact=True).click()
+   assert p.evaluate("window.ipc.calls.some(c=>c.cmd==='vault_save'&&JSON.parse(c.value).entry.password==='test-only-secret')")
+   p.evaluate('window.vaultUpdate({mode:"list",titles:["Test entry"]})')
+   assert p.locator('#vault-password').count()==0
+   p.screenshot(path=str(output/'vault-list.png'))
+   p.evaluate('s=>window.setState(s)',state)
+   assert p.locator('#vaultBody').count()==0
+   assert not errors,errors
+   print('Windows vault UI: password creation, hidden fields, save, and clearing on close verified.')
+
   p.close()
  b.close()
