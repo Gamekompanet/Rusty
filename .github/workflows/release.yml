@@ -1,20 +1,24 @@
-name: Publish rusty AppImage
+name: Publish Rusty for Linux and Windows
 on:
   push:
     branches: [main]
-    paths: ['dist/latest.txt']
+    paths: ['dist/**','windows/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: rusty-release
+concurrency: rusty-unified-release
 jobs:
-  publish:
+  prepare:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      reuse: ${{ steps.version.outputs.reuse }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify and publish stable release
+      - name: Require matching releases and verified Linux AppImage
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -23,6 +27,134 @@ jobs:
           read -r version digest < dist/latest.txt
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$digest" =~ ^[a-f0-9]{64}$ ]]
-          file="dist/rusty-$version-x86_64.AppImage"
-          printf '%s  %s\n' "$digest" "$file" | sha256sum --check
-          gh release create "v$version" "$file" dist/latest.txt --target "$GITHUB_SHA" --title "rusty $version" --notes "Linux x86_64 · AppImage · SHA-256 $digest" --latest
+          win_version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' windows/Cargo.toml)
+          [[ "$version" == "$win_version" ]] || { echo "Both platform versions must match; refusing a partial release."; exit 1; }
+          printf '%s  %s\n' "$digest" "dist/rusty-$version-x86_64.AppImage" | sha256sum --check
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Special migration: 0.6.0 Windows has already passed Windows CI and is immutable.
+          # Reuse the exact tested bytes rather than replacing an already-distributed build.
+          if [[ "$version" == "0.6.0" ]]; then
+            mkdir -p windows/out
+            gh release download windows-latest --pattern "rusty-0.6.0-windows-x86_64.exe" --dir windows/out
+            verified='7d356bb27353faa14ce7c0757f7d1e89a6e623daba976d7f58ac0e6c00ef5dac'
+            printf '%s  %s\n' "$verified" windows/out/rusty-0.6.0-windows-x86_64.exe | sha256sum --check
+            printf '%s %s\n' "$version" "$verified" > windows/out/latest-windows.txt
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reuse=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.reuse == 'true'
+        with:
+          name: rusty-windows-x86_64
+          path: windows/out/
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.reuse != 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compile and unit-test
+        run: |
+          cargo test --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Browser local-page smoke test
+        run: |
+          Set-Content -Encoding UTF8 smoke.html "<!doctype html><title>Rusty local smoke OK</title><p>WebView2 loaded</p>"
+          $server = Start-Process python -ArgumentList "-m", "http.server", "18765", "--bind", "127.0.0.1" -PassThru
+          try {
+            Start-Sleep 2
+            $proc = Start-Process (Resolve-Path target/release/rusty-windows.exe) -ArgumentList "--smoke" -PassThru
+            if (-not $proc.WaitForExit(60000)) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+              throw "Browser smoke test timed out"
+            }
+            if ($proc.ExitCode -ne 0) { throw "Browser smoke test returned $($proc.ExitCode)" }
+          } finally {
+            Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
+          }
+      - name: Package verified Windows build
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          $file = "rusty-$env:VERSION-windows-x86_64.exe"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item target/release/rusty-windows.exe "out/$file"
+          $hash = (Get-FileHash "out/$file" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$env:VERSION $hash" | Set-Content -Encoding ascii out/latest-windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rusty-windows-x86_64
+          path: windows/out/
+  publish:
+    needs: [prepare, windows]
+    if: always() && needs.prepare.result == 'success' && (needs.windows.result == 'success' || needs.windows.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: rusty-windows-x86_64
+          path: windows/out
+      - name: Publish one release with both operating systems
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="$VERSION"
+          tag="v$v"
+          linux="dist/rusty-$v-x86_64.AppImage"
+          win="windows/out/rusty-$v-windows-x86_64.exe"
+          wmanifest=windows/out/latest-windows.txt
+          read -r lv ld < dist/latest.txt
+          read -r wv wd < <(tr -d '\r' < "$wmanifest")
+          [[ "$lv" == "$v" && "$wv" == "$v" && "$ld" =~ ^[a-f0-9]{64}$ && "$wd" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n%s  %s\n' "$ld" "$linux" "$wd" "$win" | sha256sum --check
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # Existing release: migration or idempotent retry, never overwrite a stable build.
+            mkdir -p already
+            gh release download "$tag" --pattern "$(basename "$linux")" --pattern latest.txt --dir already
+            printf '%s  %s\n' "$ld" "already/$(basename "$linux")" | sha256sum --check
+            read -r av ad < already/latest.txt
+            [[ "$av" == "$v" && "$ad" == "$ld" ]]
+            assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            for path in "$win" "$wmanifest"; do
+              filename=$(basename "$path")
+              if grep -Fxq "$filename" <<< "$assets"; then
+                gh release download "$tag" --pattern "$filename" --dir already
+                cmp "$path" "already/$filename" || { echo "Existing release differs. Bump version instead of replacing it."; exit 1; }
+              else
+                gh release upload "$tag" "$path"
+              fi
+            done
+          else
+            gh release create "$tag" "$linux" dist/latest.txt "$win" "$wmanifest" --target "$GITHUB_SHA" --title "rusty $v" --notes "Linux x86_64 (AppImage) • Windows 10/11 x64 (EXE, WebView2 Runtime). Both SHA-256 manifests included." --latest
+          fi
+          # 0.6.0 Windows already uses this fixed alias, keep it current as a compatibility mirror.
+          # It stays prerelease and cannot replace the main Linux/Windows stable release.
+          if ! gh release view windows-latest >/dev/null 2>&1; then
+            gh release create windows-latest --target "$GITHUB_SHA" --title "rusty Windows update compatibility mirror" --notes "For existing Windows updater clients. Download both platforms from the main release." --prerelease --latest=false
+          fi
+          # Publish the executable first, then the manifest, to keep updater reads consistent.
+          gh release upload windows-latest "$win" --clobber
+          gh release upload windows-latest "$wmanifest" --clobber
+          # Verify BOTH stable assets and manifests directly from GitHub after publication.
+          mkdir -p verified
+          gh release download "$tag" --pattern "$(basename "$linux")" --pattern "$(basename "$win")" --pattern latest.txt --pattern latest-windows.txt --dir verified
+          printf '%s  %s\n%s  %s\n' "$ld" "verified/$(basename "$linux")" "$wd" "verified/$(basename "$win")" | sha256sum --check
+          cmp dist/latest.txt verified/latest.txt
+          cmp "$wmanifest" verified/latest-windows.txt
+          gh release view "$tag" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
