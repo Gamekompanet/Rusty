@@ -20,11 +20,17 @@ def find(name,kind=None,secs=30):
 def click(name,kind=None):
     try:n=find(name,kind,secs=7)
     except AssertionError:
-        # Scroll a tall vault editor on a low-resolution TV without changing the saved data.
-        size=re.findall(r'(\d+)x(\d+)',adb('shell','wm','size'))[-1]
-        w,h=map(int,size)
-        adb('shell','input','swipe',str(w//2),str(h*3//4),str(w//2),str(h//3),'500')
-        n=find(name,kind,secs=15)
+        # Scroll inside the actual dialog viewport, not across the soft keyboard.
+        for _ in range(4):
+            scrolls=[x for x in tree().iter('node') if x.get('scrollable')=='true' and 'ScrollView' in x.get('class','')]
+            if not scrolls:raise
+            a,b,c,d=map(int,re.findall(r'\d+',scrolls[-1].get('bounds')))
+            adb('shell','input','swipe',str((a+c)//2),str(b+(d-b)*4//5),str((a+c)//2),str(b+(d-b)//5),'400')
+            try:
+                n=find(name,kind,secs=5)
+                break
+            except AssertionError:pass
+        else:raise AssertionError('Could not scroll to '+name)
     a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds')))
     adb('shell','input','tap',str((a+c)//2),str((b+d)//2))
     time.sleep(.3)
@@ -54,7 +60,8 @@ fill('Повторите пароль','test-only-master-482')
 close_keyboard()
 click('Создать','Button')
 find('+ Добавить запись','Button',60);click('+ Добавить запись','Button')
-fill('Название','TestRecord');fill('Пароль','fixture-secret-42');close_keyboard()
+fill('Название','TestRecord');key(4);time.sleep(.6) # native TV IME is open after tapping the title field
+fill('Пароль','fixture-secret-42');close_keyboard()
 click('Сохранить','Button');find('TestRecord','Button')
 click('Заблокировать','Button')
 find('Мастер-пароль','EditText')
