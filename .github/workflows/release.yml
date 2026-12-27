@@ -1,7 +1,7 @@
 name: Publish Rusty for Linux and Windows
 on:
   push:
-    branches: [main, visual-0.6.1-check]
+    branches: [main, visual-0.6.2-check]
     paths: ['dist/**','windows/**','linux/**','tools/**','.github/workflows/release.yml']
   workflow_dispatch:
 permissions:
@@ -57,7 +57,7 @@ jobs:
             chmod +x dist/rusty-0.6.0-x86_64.AppImage
             xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.0-x86_64.AppImage screenshots/before
           fi
-      - name: Check Windows home layout at three sizes (Chromium)
+      - name: Check Windows home layout at four sizes (Chromium)
         run: |
           python3 -m venv "$RUNNER_TEMP/rusty-ui-venv"
           "$RUNNER_TEMP/rusty-ui-venv/bin/pip" install --quiet playwright
@@ -91,6 +91,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --locked --release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native EXE icon and update relaunch
+        run: |
+          python ../tools/verify-windows-icon.py target/release/rusty-windows.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ../tools/test-windows-update.ps1
       - name: Browser local-page smoke test
         run: |
           Set-Content -Encoding UTF8 smoke.html "<!doctype html><title>Rusty local smoke OK</title><p>WebView2 loaded</p>"
