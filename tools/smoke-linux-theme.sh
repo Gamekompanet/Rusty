@@ -13,15 +13,27 @@ convert -size 960x540 gradient:'#136b8c-#17223c' "$fixture"
 openbox --sm-disable > "$out/window-manager.log" 2>&1 & wm=$!
 sleep .7
 pid=""
-stop(){ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;pid="";fi; }
+stop(){
+ if [[ -n "${wid:-}" ]];then
+   # Graceful GTK/WM close first; AppImage extract-and-run may have a separate child PID.
+   actual=$(xdotool getwindowpid "$wid" 2>/dev/null||true)
+   xdotool windowclose "$wid" 2>/dev/null||true
+   for _ in $(seq 1 30);do xdotool getwindowname "$wid" >/dev/null 2>&1 || break;sleep .1;done
+   if xdotool getwindowname "$wid" >/dev/null 2>&1 && [[ -n "$actual" ]];then kill "$actual" 2>/dev/null||true;fi
+   for _ in $(seq 1 30);do xdotool getwindowname "$wid" >/dev/null 2>&1 || break;sleep .1;done
+ fi
+ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;pid="";fi
+ wid=""
+}
 cleanup(){ code=$?; if [[ $code != 0 ]];then import -window root "$out/failure-desktop.png" 2>/dev/null || true;fi;stop;kill "$wm" 2>/dev/null||true;rm -rf "$profile"; }
 trap cleanup EXIT
 start(){
  "$app" --appimage-extract-and-run >> "$out/browser.log" 2>&1 & pid=$!
  wid=""
- for _ in $(seq 1 50);do wid=$(xdotool search --onlyvisible --name 'rusty' 2>/dev/null|tail -1||true);[[ -n "$wid" ]]&&break;sleep .25;done
+ for _ in $(seq 1 50);do wid=$(xdotool search --onlyvisible --name 'rusty$' 2>/dev/null|tail -1||true);[[ -n "$wid" ]]&&break;sleep .25;done
  [[ -n "$wid" ]]||{ cat "$out/browser.log";exit 1; }
  xdotool windowraise "$wid"; xdotool windowactivate --sync "$wid"
+ xdotool windowmove --sync "$wid" 0 0
  xdotool windowsize --sync "$wid" 1180 760
  sleep 1
 }
@@ -79,7 +91,10 @@ grep -Fx 'wallpaper=1' "$conf"
 test -s "$XDG_DATA_HOME/rusty/wallpaper.png"
 import -window "$wid" "$out/custom-theme.png"
 stop
+if xdotool search --onlyvisible --name 'rusty$' >/dev/null 2>&1;then echo "Old Rusty window did not close";exit 1;fi
 start
+xdotool mousemove --window "$wid" 20 110
+sleep .5
 import -window "$wid" "$out/persisted-theme.png"
 grep -Fx 'accent=#42a5f5' "$conf"
 grep -Fx 'wallpaper=1' "$conf"

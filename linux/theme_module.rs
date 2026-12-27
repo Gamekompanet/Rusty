@@ -20,7 +20,7 @@ extern "C"{
  fn gtk_entry_new()->P;fn gtk_entry_set_text(w:P,s:*const c_char);fn gtk_entry_get_text(w:P)->*const c_char;fn gtk_entry_set_max_length(w:P,n:c_int);fn gtk_entry_set_width_chars(w:P,n:c_int);
  fn gtk_dialog_new()->P;fn gtk_dialog_get_content_area(w:P)->P;fn gtk_dialog_add_button(w:P,s:*const c_char,response:c_int)->P;fn gtk_dialog_run(w:P)->c_int;
  fn gtk_window_set_title(w:P,t:*const c_char);fn gtk_window_set_transient_for(w:P,parent:P);fn gtk_window_set_modal(w:P,b:c_int);fn gtk_window_set_default_size(w:P,x:c_int,y:c_int);fn gtk_window_set_resizable(w:P,b:c_int);
- fn gtk_color_button_new_with_rgba(c:*const Rgba)->P;fn gtk_color_chooser_get_rgba(w:P,c:*mut Rgba);
+ fn gtk_color_button_new_with_rgba(c:*const Rgba)->P;fn gtk_color_chooser_get_rgba(w:P,c:*mut Rgba);fn gtk_color_chooser_set_rgba(w:P,c:*const Rgba);
  fn gtk_file_chooser_button_new(s:*const c_char,action:c_int)->P;fn gtk_file_chooser_button_set_width_chars(w:P,n:c_int);
  fn gtk_file_chooser_get_filename(w:P)->*mut c_char;fn gtk_file_chooser_set_filename(w:P,p:*const c_char)->c_int;
  fn gtk_file_filter_new()->P;fn gtk_file_filter_add_pixbuf_formats(f:P);fn gtk_file_filter_set_name(f:P,s:*const c_char);fn gtk_file_chooser_add_filter(w:P,f:P);
@@ -31,7 +31,7 @@ extern "C"{
 #[link(name="atk-1.0")]extern "C"{fn atk_object_set_name(w:P,n:*const c_char);}
 #[link(name="gdk-3")]extern "C"{fn gdk_screen_get_default()->P;}
 #[link(name="gobject-2.0")]extern "C"{
- fn g_type_check_instance_is_a(w:P,t:usize)->c_int;fn g_object_unref(w:P);
+ fn g_type_check_instance_is_a(w:P,t:usize)->c_int;fn g_object_ref(w:P)->P;fn g_object_unref(w:P);
 
  fn g_signal_connect_data(w:P,name:*const c_char,cb:P,data:P,destroy:P,flags:c_uint)->usize;
 }
@@ -93,7 +93,7 @@ header tab:checked,notebook > header > tabs > tab:checked {{border-bottom-color:
 #rusty-theme-dialog entry {{background:#15161c;color:#faf8f6;border:1px solid #444651}}
 #rusty-theme-dialog button {{font:14px Sans;background:#30323d;color:#faf8f6;min-height:32px;padding:4px 12px;border-radius:9px;border:1px solid #444651}}
 #rusty-theme-dialog button:hover {{border-color:{a}}}
-#rusty-theme-apply {{background:{a};color:{fg};font:bold 14px Sans}}
+#rusty-theme-dialog button#rusty-theme-apply {{background:{a};color:{fg};font:bold 14px Sans}}
 #rusty-theme-dialog checkbutton check {{border:1px solid #666978;background:#30323d;border-radius:4px}}
 #rusty-theme-dialog checkbutton check:checked {{background:{a};color:{fg}}}
 "##);
@@ -130,10 +130,15 @@ unsafe extern "C" fn scan(_:P)->c_int{
  if !LOADED.with(Cell::get) && !gdk_screen_get_default().is_null(){LOADED.with(|x|x.set(true));apply(&load());}
  let t=THEME.with(|x|x.borrow().clone());
  let mut all=vec![];for w in windows(){collect(w,&mut all,0)}
- for w in all{let name=text(gtk_widget_get_name(w));if name=="prefs"{add_pref(w)}refresh_logo(w,&t);}
+ // Widget construction can synchronously emit signals. Hold references during the scan
+ // so inserting a preference row or updating label markup cannot invalidate pointers.
+ for &w in &all{g_object_ref(w);}
+ for &w in &all{let name=text(gtk_widget_get_name(w));if name=="prefs"{add_pref(w)}refresh_logo(w,&t);}
+ for w in all{g_object_unref(w);}
  1
 }
 unsafe extern "C" fn color_set(button:P,entry:P){let mut v=Rgba{red:0.,green:0.,blue:0.,alpha:1.};gtk_color_chooser_get_rgba(button,&mut v);let val=format!("#{:02x}{:02x}{:02x}",(v.red.clamp(0.,1.)*255.).round() as u8,(v.green.clamp(0.,1.)*255.).round() as u8,(v.blue.clamp(0.,1.)*255.).round() as u8);gtk_entry_set_text(entry,c(&val).as_ptr());}
+unsafe extern "C" fn hex_changed(entry:P,color:P){let v=text(gtk_entry_get_text(entry));if valid_color(&v){let r=rgba(&v);gtk_color_chooser_set_rgba(color,&r);}}
 unsafe extern "C" fn file_set(_:P,standard:P){gtk_toggle_button_set_active(standard,0);}
 unsafe fn add_label(b:P,s:&str){let w=gtk_label_new(c(s).as_ptr());gtk_label_set_xalign(w,0.);gtk_label_set_line_wrap(w,1);gtk_box_pack_start(b,w,0,1,0);}
 unsafe fn normalize_image(path:&Path)->Result<(),String>{
@@ -160,6 +165,7 @@ unsafe extern "C" fn open_dialog(widget:P,_:P){
  let entry=gtk_entry_new();gtk_entry_set_width_chars(entry,10);gtk_entry_set_max_length(entry,7);gtk_entry_set_text(entry,c(&t.accent).as_ptr());atk_object_set_name(gtk_widget_get_accessible(entry),c(tr("Код цвета","Accent hex")).as_ptr());
  gtk_box_pack_start(row,color,0,0,0);gtk_box_pack_start(row,entry,1,1,0);gtk_box_pack_start(box_,row,0,1,0);
  g_signal_connect_data(color,c"color-set".as_ptr(),color_set as *const () as P,entry,null_mut(),0);
+ g_signal_connect_data(entry,c"changed".as_ptr(),hex_changed as *const () as P,color,null_mut(),0);
  add_label(box_,tr("Обои главной страницы","New-tab wallpaper"));
  let pick=gtk_file_chooser_button_new(c(tr("Выбрать картинку","Choose image")).as_ptr(),0);gtk_file_chooser_button_set_width_chars(pick,24);atk_object_set_name(gtk_widget_get_accessible(pick),c(tr("Выбрать обои","Choose wallpaper")).as_ptr());
  let filter=gtk_file_filter_new();gtk_file_filter_set_name(filter,c(tr("Изображения","Images")).as_ptr());gtk_file_filter_add_pixbuf_formats(filter);gtk_file_chooser_add_filter(pick,filter);

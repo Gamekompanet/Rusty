@@ -41,7 +41,11 @@ with sync_playwright() as pw:
    def chunk(n,d):return struct.pack('>I',len(d))+n+d+struct.pack('>I',zlib.crc32(n+d)&0xffffffff)
    fixture.write_bytes(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',80,48,8,2,0,0,0))+chunk(b'IDAT',zlib.compress((b'\x00'+bytes([20,97,135])*80)*48))+chunk(b'IEND',b''))
    p.locator('#themeWallpaper').set_input_files(str(fixture))
-   p.wait_for_function("window.ipc.calls.some(c=>c.cmd==='theme_wallpaper')")
+   # DevTools evaluate respects the local UI's strict CSP, unlike wait_for_function's internal string eval.
+   for _ in range(50):
+    if p.evaluate("window.ipc.calls.some(c=>c.cmd==='theme_wallpaper')"):break
+    p.wait_for_timeout(100)
+   assert p.evaluate("window.ipc.calls.some(c=>c.cmd==='theme_wallpaper')"),p.locator('#themeStatus').inner_text()
    wallpaper=p.evaluate("window.ipc.calls.find(c=>c.cmd==='theme_wallpaper').value")
    assert wallpaper.startswith('data:image/jpeg;base64,/9j/')
    p.evaluate('t=>window.applyTheme(t)',dict(accent='#42a5f5',wallpaper=wallpaper))
