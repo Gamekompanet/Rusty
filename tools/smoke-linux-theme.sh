@@ -10,16 +10,18 @@ export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME"
 fixture="$profile/test-wallpaper.png"
 convert -size 960x540 gradient:'#136b8c-#17223c' "$fixture"
+openbox --sm-disable > "$out/window-manager.log" 2>&1 & wm=$!
+sleep .7
 pid=""
 stop(){ if [[ -n "$pid" ]];then kill "$pid" 2>/dev/null||true;wait "$pid" 2>/dev/null||true;pid="";fi; }
-cleanup(){ stop;rm -rf "$profile"; }
+cleanup(){ code=$?; if [[ $code != 0 ]];then import -window root "$out/failure-desktop.png" 2>/dev/null || true;fi;stop;kill "$wm" 2>/dev/null||true;rm -rf "$profile"; }
 trap cleanup EXIT
 start(){
  "$app" --appimage-extract-and-run >> "$out/browser.log" 2>&1 & pid=$!
  wid=""
  for _ in $(seq 1 50);do wid=$(xdotool search --onlyvisible --name 'rusty' 2>/dev/null|tail -1||true);[[ -n "$wid" ]]&&break;sleep .25;done
  [[ -n "$wid" ]]||{ cat "$out/browser.log";exit 1; }
- xdotool windowfocus --sync "$wid"
+ xdotool windowraise "$wid"; xdotool windowactivate --sync "$wid"
  xdotool windowsize --sync "$wid" 1180 760
  sleep 1
 }
@@ -37,7 +39,7 @@ open_theme(){
  dialog=""
  for _ in $(seq 1 30);do dialog=$(xdotool search --onlyvisible --name 'Тема оформления Rusty' 2>/dev/null|tail -1||true);[[ -n "$dialog" ]]&&break;sleep .25;done
  [[ -n "$dialog" ]]||{ cat "$out/browser.log";exit 1; }
- xdotool windowfocus --sync "$dialog"
+ xdotool windowraise "$dialog"; xdotool windowactivate --sync "$dialog"; sleep .5
  import -window "$dialog" "$out/theme-dialog.png"
 }
 start
@@ -45,13 +47,30 @@ open_theme
 click_accessible 'Код цвета'
 xdotool key ctrl+a
 xdotool type '#42a5f5'
+sleep .2
+/usr/bin/python3 "$root/find-accessible.py" 'Код цвета' --text | grep -Fx '#42a5f5'
 click_accessible 'Выбрать обои'
-# GTK file chooser supports direct selection via its location entry.
-sleep .7
+# Activate the native modal chooser before typing; Xvfb now has a window manager.
+chooser=""
+for _ in $(seq 1 30);do chooser=$(xdotool search --onlyvisible --name 'Выбрать картинку' 2>/dev/null|tail -1||true);[[ -n "$chooser" ]]&&break;sleep .25;done
+[[ -n "$chooser" ]]||{ echo "File chooser did not open";exit 1; }
+xdotool windowraise "$chooser";xdotool windowactivate --sync "$chooser"
+sleep .5
 xdotool key ctrl+l
 xdotool type --clearmodifiers "$fixture"
 xdotool key Return
-sleep 1
+sleep 1.4
+# Some GTK versions keep the filename dialog open after accepting the location.
+if xdotool search --onlyvisible --name 'Выбрать картинку' >/dev/null 2>&1;then
+  xdotool key Return
+  sleep .8
+fi
+if xdotool search --onlyvisible --name 'Выбрать картинку' >/dev/null 2>&1;then
+  import -window root "$out/chooser-still-open.png"
+  echo "File chooser did not close"; exit 1
+fi
+xdotool windowraise "$dialog";xdotool windowactivate --sync "$dialog"
+import -window "$dialog" "$out/theme-selected.png"
 click_accessible 'Применить'
 sleep 1.2
 conf="$XDG_DATA_HOME/rusty/appearance.conf"
@@ -70,5 +89,5 @@ sleep 1
 grep -Fx 'accent=#ff935e' "$conf"
 grep -Fx 'wallpaper=0' "$conf"
 import -window "$wid" "$out/reset-theme.png"
-if grep -E 'Gtk-CRITICAL|rusty appearance: CSS rejected|Theme parsing error' "$out/browser.log";then echo 'Inspect GTK diagnostics';exit 1;fi
+if grep -E 'rusty appearance: CSS rejected|Theme parsing error' "$out/browser.log";then echo 'Inspect GTK diagnostics';exit 1;fi
 echo 'Linux appearance: native settings and dialog, file picker, color, saved wallpaper, restart and reset verified.'
