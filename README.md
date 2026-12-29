@@ -8,6 +8,9 @@
 
 В дистрибутив входит [tpws](https://github.com/bol-van/zapret). Лицензия MIT находится внутри AppImage в `usr/bin/Zapret-LICENSE.txt`. Zapret отключён по умолчанию.
 
+<img width="2560" height="1360" alt="image" src="https://github.com/user-attachments/assets/64aa403c-e390-4678-8871-2294a04f9aad" />
+
+
 ## Обновления
 
 Начиная с 0.6.0 браузер проверяет обновления при запуске и затем раз в 6 часов. Кнопка «Проверить сейчас» доступна в настройках. Для загрузки нужен `/usr/bin/curl`. Автоматическую проверку можно отключить.
@@ -30,4 +33,4 @@ Windows 0.6.0 читает отдельный совместимый псевд�
 
 ## Android TV / GP OS
 Rusty 0.6.5 introduces an Android APK for Android 8+ TV devices, using a native Android interface and shared Rust vault core. See [Android README](android/README.md). Every full release includes matching Linux, Windows and Android artifacts with SHA-256 manifests.
-<img width="2560" height="1360" alt="image" src="https://github.com/user-attachments/assets/d489cb43-e637-4b90-bc02-c04794325ecd" />
+
