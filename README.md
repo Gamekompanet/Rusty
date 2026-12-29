@@ -30,3 +30,4 @@ Windows 0.6.0 читает отдельный совместимый псевд�
 
 ## Android TV / GP OS
 Rusty 0.6.5 introduces an Android APK for Android 8+ TV devices, using a native Android interface and shared Rust vault core. See [Android README](android/README.md). Every full release includes matching Linux, Windows and Android artifacts with SHA-256 manifests.
+<img width="2560" height="1360" alt="image" src="https://github.com/user-attachments/assets/d489cb43-e637-4b90-bc02-c04794325ecd" />
