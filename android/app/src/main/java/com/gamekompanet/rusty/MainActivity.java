@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
  static { System.loadLibrary("rusty_android"); }
  private static native String nativeTarget(String input);
  private static native String nativeVault(String dir,String cmd,String payload);
- static final String VERSION="0.6.6", PACKAGE="com.gamekompanet.rusty";
+ static final String VERSION="0.6.7", PACKAGE="com.gamekompanet.rusty";
  static final String ROOT="https://github.com/Gamekompanet/Rusty/releases/latest/download/";
  static final String CERT="ad4656d86967e9b411145299cd23733384650ef49a38aaa312ddb58908edcbd9";
  private final int BG=0xff15161c, BAR=0xff1e2028, CARD=0xff30323d, FG=0xfffaf5f2, MUTED=0xffbfc0cc;
@@ -37,15 +37,14 @@ public final class MainActivity extends Activity {
  private android.content.SharedPreferences prefs;
  private final ArrayList<Tab> tabs=new ArrayList<>();
  private int active=0, nextId=1;
- private LinearLayout root, toolbar, tabsRow; private FrameLayout content;private EditText address; private Button back,forward,star;
+ private LinearLayout root, toolbar, tabsRow; private FrameLayout content;private EditText address; private Button back,forward;
  private String language="ru";private boolean suppressAddress=false;private Bitmap wallpaper;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final Handler timer=new Handler(Looper.getMainLooper());
  private VaultDialog vaultDialog;private Runnable periodicCheck;
  private boolean updateChecking=false,updateAvailable=false,updatePrompted=false;
  private String offerVersion="",offerHash="";
- private final ArrayList<String> bookmarks=new ArrayList<>();
- private final ArrayList<Long> downloads=new ArrayList<>();
+  private final ArrayList<Long> downloads=new ArrayList<>();
  private int dp(float v){android.util.DisplayMetrics m=getResources().getDisplayMetrics();float scale=m.widthPixels>m.heightPixels?Math.min(m.widthPixels/1280f,m.heightPixels/720f):Math.min(m.density,m.widthPixels/530f);return Math.round(v*scale);}
  private String tr(String ru,String en){return language.equals("en")?en:ru;}
  private final class Tab {final int id=nextId++; WebView view;String url="",title=""; boolean loading=false; }
@@ -53,11 +52,10 @@ public final class MainActivity extends Activity {
   super.onCreate(state);getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);
   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   prefs=getSharedPreferences("rusty",MODE_PRIVATE);accent=prefs.getInt("accent",0xffff935e);language=prefs.getString("lang","ru");
-  loadStrings("bookmarks",bookmarks);try{JSONArray a=new JSONArray(prefs.getString("downloads","[]"));for(int i=0;i<a.length();i++)downloads.add(a.getLong(i));}catch(Exception ignored){}
+  try{JSONArray a=new JSONArray(prefs.getString("downloads","[]"));for(int i=0;i<a.length();i++)downloads.add(a.getLong(i));}catch(Exception ignored){}
   loadWallpaper();tabs.add(new Tab());makeChrome();select(0);homeSearch.requestFocus();
   periodicCheck=()->{if(prefs.getBoolean("autoUpdate",true))checkUpdate(false);timer.postDelayed(periodicCheck,6*60*60*1000L);};timer.postDelayed(periodicCheck,3000);
  }
- private void loadStrings(String key,List<String> dest){try{JSONArray a=new JSONArray(prefs.getString(key,"[]"));for(int i=0;i<a.length();i++)dest.add(a.getString(i));}catch(Exception ignored){}}
  private GradientDrawable rounded(int c,int radius,int border){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1.2f),border);return d;}
  private android.content.res.ColorStateList tint(int normal,int focused){return new android.content.res.ColorStateList(new int[][]{new int[]{android.R.attr.state_focused},new int[]{}},new int[]{focused,normal});}
  private android.graphics.drawable.StateListDrawable bg(int normal,boolean primary){android.graphics.drawable.StateListDrawable d=new android.graphics.drawable.StateListDrawable();d.addState(new int[]{android.R.attr.state_focused},rounded(primary?accent:0xff414450,9,accent));d.addState(new int[]{android.R.attr.state_pressed},rounded(0xff4a4b58,9,accent));d.addState(new int[]{},rounded(primary?accent:normal,9,0));return d;}
@@ -117,7 +115,6 @@ public final class MainActivity extends Activity {
   address.setHint(tr("Адрес сайта или поиск в DuckDuckGo","Search DuckDuckGo or enter an address"));
   address.setBackground(surface(0xff121319,0xff373842,12,false));font(address,14);editGo(address);
   toolbar.addView(address,new LinearLayout.LayoutParams(0,dp(36),1));gap(toolbar,10);
-  star=button("☆",tr("Закладка","Bookmark"),this::toggleBookmark,false);tool(star,w,false);
   tool(button("↓",tr("Загрузки","Downloads"),this::showDownloads,false),w,false);
   tool(button("🔑",tr("Пароли","Passwords"),this::showVault,false),w,false);
   tool(button("⚙",tr("Настройки","Settings"),this::showSettings,false),w,false);
@@ -149,7 +146,6 @@ public final class MainActivity extends Activity {
  private void focusContent(){if(tab().view!=null)tab().view.requestFocus();else if(homeSearch!=null)homeSearch.requestFocus();}
  private void sync(){
   Tab t=tab();if(!address.hasFocus()||suppressAddress)address.setText(t.url);
-  star.setText(bookmarks.contains(t.url)?"★":"☆");star.setTextColor(bookmarks.contains(t.url)?accent:FG);
   back.setEnabled(!t.url.isEmpty());forward.setEnabled(t.view!=null&&t.view.canGoForward());
   back.setAlpha(back.isEnabled()?1f:.38f);forward.setAlpha(forward.isEnabled()?1f:.38f);
   reload.setText(t.loading?"×":"↻");reload.setContentDescription(t.loading?tr("Остановить","Stop"):tr("Обновить","Reload"));
@@ -240,15 +236,44 @@ public final class MainActivity extends Activity {
   Button enter=button("→",tr("Открыть","Go"),()->go(query.getText().toString()),true);font(enter,23);enter.setPadding(0,0,0,0);sizeFocus(enter);
   search.addView(enter,new LinearLayout.LayoutParams(dp(48),dp(48)));
   center.addView(search,new LinearLayout.LayoutParams(Math.min(dp(472),getResources().getDisplayMetrics().widthPixels-dp(42)),dp(48)));gap(center,18);
-  LinearLayout quick=row();quick.setClipChildren(false);
-  String[][] links={{"▶","YouTube","https://www.youtube.com/"},{"</>","GitHub","https://github.com/"},{"◇","Modrinth","https://modrinth.com/"},{"△","ArchWiki","https://wiki.archlinux.org/"}};
-  for(String[] x:links){if(quick.getChildCount()>0)gap(quick,10);Button b=chip(x[0]+"  "+x[1],x[1],()->go(x[2]));quick.addView(b,new LinearLayout.LayoutParams(-2,dp(42)));}
-  center.addView(quick,new LinearLayout.LayoutParams(-2,dp(42)));gap(center,18);
-  Button marks=chip(tr("Закладки","Bookmarks")+" · "+bookmarks.size()+"  ⌄",tr("Закладки","Bookmarks"),this::showBookmarks);
-  marks.setTextColor(0xffc3becb);center.addView(marks,new LinearLayout.LayoutParams(-2,dp(42)));
+  GridLayout grid=new GridLayout();grid.setUseDefaultMargins(false);
+  int cols=Math.max(3,(int)((getResources().getDisplayMetrics().widthPixels-dp(48))/dp(114)));
+  int col=0;
+  for(String[] x:quickLinks()){
+   if(col>0)gap(grid,dp(10));
+   LinearLayout tile=col();tile.setBackground(rounded(0xff302d38,12,0xff494552));tile.setPadding(dp(8),dp(10),dp(8),dp(10));tile.setGravity(Gravity.CENTER);
+   String host=hostOf(x[1]);
+   TextView icon=label(host.isEmpty()?"●":host.substring(0,1).toUpperCase(),18,FG);icon.setTypeface(null,Typeface.BOLD);icon.setGravity(Gravity.CENTER);tile.addView(icon);
+   gap(tile,6);
+   TextView nm=label(host.isEmpty()?x[0]:host,12,MUTED);nm.setMaxLines(1);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);nm.setGravity(Gravity.CENTER);tile.addView(nm);
+   tile.setOnClickListener(v->go(x[1]));
+   grid.addView(tile,new GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(col,new GridLayout.ColumnSpec(-2,dp(104),1f))));
+   col++;
+   if(col>=cols){col=0;gap(grid,dp(10));grid.addView(new View(this),new GridLayout.LayoutParams());}
+  }
+  if(col>0)gap(grid,dp(10));
+  GridLayout.LayoutParams alp=new GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(col,new GridLayout.ColumnSpec(-2,dp(104),1f)));
+  Button add=chip("+",tr("Добавить сайт","Add site"),this::addQuickLink);
+  add.setBackground(rounded(0,12,0xff494552));add.setTextColor(MUTED);font(add,22);
+  grid.addView(add,alp);
+  grid.setGravity(Gravity.CENTER_HORIZONTAL);
+  center.addView(grid,new LinearLayout.LayoutParams(-1,-2));gap(center,18);
+ }
+ private String hostOf(String u){try{return Uri.parse(u).getHost().replaceFirst("^www\\.","");}catch(Exception e){return "";}}
+ private java.util.List<String[]> quickLinks(){
+  java.util.List<String[]> out=new java.util.List.of();
+  try{JSONArray a=new JSONArray(prefs.getString("quick",null));out=new java.util.ArrayList<>();for(int i=0;i<a.length();i++){out.add(new String[]{a.getJSONObject(i).optString("icon","●"),a.getJSONObject(i).optString("url","")});}}catch(Exception ignored){}
+  if(out.isEmpty())out=java.util.Arrays.asList(new String[]{"▶","https://www.youtube.com/"},new String[]{"</>","https://github.com/"},new String[]{"◇","https://modrinth.com/"},new String[]{"△","https://wiki.archlinux.org/"});
+  return out;
+ }
+ private void saveQuickLinks(java.util.List<String[]> list){try{JSONArray a=new JSONArray();for(String[] x:list){JSONObject o=new JSONObject();o.put("icon",x[0]);o.put("url",x[1]);a.put(o);}prefs.edit().putString("quick",a.toString()).apply();}catch(Exception ignored){}}
+ private void addQuickLink(){
+  Dialog d=new Dialog(this);LinearLayout box=panel(d,tr("Добавить сайт","Add site"));
+  EditText f=field(tr("Адрес сайта","Site address"),false);box.addView(f,new LinearLayout.LayoutParams(-1,dp(44)));gap(box,10);
+  addButton(box,tr("Добавить","Add"),tr("Добавить","Add"),()->{String u=hostOf(f.getText().toString()).isEmpty()?nativeTarget(f.getText().toString()):"https://"+f.getText().toString().trim();if(!web(u)){toast(tr("Неверный адрес","Invalid address"));return;}java.util.List<String[]> list=new java.util.ArrayList<>(quickLinks());for(String[] x:list)if(x[1].equals(u)){list.remove(x);break;}if(list.size()<24)list.add(new String[]{"●",u});saveQuickLinks(list);d.dismiss();toast(tr("Кнопки обновлены","Shortcuts updated"));select(active);},true,0);
+  d.show();
  }
 
- private void toggleBookmark(){String u=tab().url;if(!web(u))return;if(bookmarks.contains(u))bookmarks.remove(u);else bookmarks.add(u);prefs.edit().putString("bookmarks",new JSONArray(bookmarks).toString()).apply();sync();toast(tr("Закладки обновлены","Bookmarks updated"));}
  private void place(Dialog d,LinearLayout body,int width){
   d.requestWindowFeature(Window.FEATURE_NO_TITLE);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(false);sc.setVerticalScrollBarEnabled(false);
@@ -274,15 +299,6 @@ public final class MainActivity extends Activity {
  }
  private void option(LinearLayout box,String title,Runnable run,boolean primary){
   Button b=button(title,title,run,primary);box.addView(b,new LinearLayout.LayoutParams(-1,dp(40)));
- }
- private void showBookmarks(){
-  Dialog d=new Dialog(this);LinearLayout box=panel(d,tr("Закладки","Bookmarks")+" · "+bookmarks.size());
-  if(bookmarks.isEmpty()){gap(box,18);box.addView(label(tr("Закладок пока нет","No bookmarks yet"),15,MUTED));}
-  for(String u:new ArrayList<>(bookmarks)){
-   LinearLayout part=card(box,Uri.parse(u).getHost());TextView url=label(u,13,MUTED);url.setMaxLines(2);url.setEllipsize(android.text.TextUtils.TruncateAt.END);part.addView(url);gap(part,8);
-   LinearLayout line=row();addButton(line,tr("Открыть","Open"),tr("Открыть","Open"),()->{d.dismiss();go(u);},true,0);
-   addButton(line,tr("Удалить","Remove"),tr("Удалить","Remove"),()->{bookmarks.remove(u);prefs.edit().putString("bookmarks",new JSONArray(bookmarks).toString()).apply();d.dismiss();select(active);showBookmarks();},false,0);part.addView(line);
-  }d.show();
  }
  private void showDownloads(){
   DownloadManager dm=(DownloadManager)getSystemService(DOWNLOAD_SERVICE);
