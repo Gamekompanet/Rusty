@@ -5,9 +5,6 @@ cd "$(dirname "$0")/.."
 ROOT="$PWD"
 : "${ANDROID_HOME:?SDK path required}"
 : "${ANDROID_NDK_HOME:?NDK path required}"
-: "${RUSTY_ANDROID_KEYSTORE:?Release PKCS12 path required}"
-: "${RUSTY_ANDROID_KEYPASS_FILE:?Keystore password file required}"
-: "${JAVA_HOME:?Java 17+ JDK required}"
 TOOLS="${ANDROID_BUILD_TOOLS:-$ANDROID_HOME/build-tools/35.0.0}"
 PLATFORM="$ANDROID_HOME/platforms/android-35/android.jar"
 NDK="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -39,6 +36,10 @@ with zipfile.ZipFile(b/'base.apk','a',zipfile.ZIP_DEFLATED) as z:
   z.write(Path('android/native/target')/target/'release/librusty_android.so',f'lib/{abi}/librusty_android.so')
 PY
 "$TOOLS/zipalign" -f -P 16 4 "$BUILD/base.apk" "$BUILD/aligned.apk"
+if [[ "${RUSTY_UNSIGNED_ONLY:-0}" == 1 ]]; then exit 0; fi
+: "${RUSTY_ANDROID_KEYSTORE:?Release PKCS12 path required}"
+: "${RUSTY_ANDROID_KEYPASS_FILE:?Keystore password file required}"
+: "${JAVA_HOME:?Java 17+ JDK required}"
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' android/native/Cargo.toml)
 out="$ROOT/dist/rusty-$version-android.apk"
 "$TOOLS/apksigner" sign --ks "$RUSTY_ANDROID_KEYSTORE" --ks-type PKCS12 --ks-key-alias rusty-android --ks-pass "file:$RUSTY_ANDROID_KEYPASS_FILE" --out "$out" "$BUILD/aligned.apk"

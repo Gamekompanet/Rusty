@@ -37,7 +37,7 @@ public final class MainActivity extends Activity {
  private android.content.SharedPreferences prefs;
  private final ArrayList<Tab> tabs=new ArrayList<>();
  private int active=0, nextId=1;
- private LinearLayout root, toolbar, tabsRow; private FrameLayout content;private EditText address; private Button back,forward;
+ private LinearLayout root, toolbar, tabsRow; private FrameLayout content;private EditText address; private Button back,forward,star;
  private String language="ru";private boolean suppressAddress=false;private Bitmap wallpaper;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private final Handler timer=new Handler(Looper.getMainLooper());
@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   prefs=getSharedPreferences("rusty",MODE_PRIVATE);accent=prefs.getInt("accent",0xffff935e);language=prefs.getString("lang","ru");
   try{JSONArray a=new JSONArray(prefs.getString("downloads","[]"));for(int i=0;i<a.length();i++)downloads.add(a.getLong(i));}catch(Exception ignored){}
-  loadWallpaper();tabs.add(new Tab());makeChrome();select(0);homeSearch.requestFocus();
+  migrateBookmarks();loadWallpaper();tabs.add(new Tab());makeChrome();select(0);homeSearch.requestFocus();
   periodicCheck=()->{if(prefs.getBoolean("autoUpdate",true))checkUpdate(false);timer.postDelayed(periodicCheck,6*60*60*1000L);};timer.postDelayed(periodicCheck,3000);
  }
  private GradientDrawable rounded(int c,int radius,int border){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1.2f),border);return d;}
@@ -115,6 +115,10 @@ public final class MainActivity extends Activity {
   address.setHint(tr("Адрес сайта или поиск в DuckDuckGo","Search DuckDuckGo or enter an address"));
   address.setBackground(surface(0xff121319,0xff373842,12,false));font(address,14);editGo(address);
   toolbar.addView(address,new LinearLayout.LayoutParams(0,dp(36),1));gap(toolbar,10);
+  star=button("☆",tr("Закладки","Bookmarks"),()->{
+   Tab t=tab();editBookmark(findBookmark(t.url),t.title,t.url);
+  },false);
+  tool(star,w,false);
   tool(button("↓",tr("Загрузки","Downloads"),this::showDownloads,false),w,false);
   tool(button("🔑",tr("Пароли","Passwords"),this::showVault,false),w,false);
   tool(button("⚙",tr("Настройки","Settings"),this::showSettings,false),w,false);
@@ -146,6 +150,9 @@ public final class MainActivity extends Activity {
  private void focusContent(){if(tab().view!=null)tab().view.requestFocus();else if(homeSearch!=null)homeSearch.requestFocus();}
  private void sync(){
   Tab t=tab();if(!address.hasFocus()||suppressAddress)address.setText(t.url);
+  boolean saved=findBookmark(t.url)!=null;
+  star.setText(saved?"★":"☆");star.setTextColor(saved?accent:FG);
+  star.setContentDescription(saved?tr("Изменить закладку","Edit bookmark"):tr("Добавить закладку","Add bookmark"));
   back.setEnabled(!t.url.isEmpty());forward.setEnabled(t.view!=null&&t.view.canGoForward());
   back.setAlpha(back.isEnabled()?1f:.38f);forward.setAlpha(forward.isEnabled()?1f:.38f);
   reload.setText(t.loading?"×":"↻");reload.setContentDescription(t.loading?tr("Остановить","Stop"):tr("Обновить","Reload"));
@@ -236,44 +243,119 @@ public final class MainActivity extends Activity {
   Button enter=button("→",tr("Открыть","Go"),()->go(query.getText().toString()),true);font(enter,23);enter.setPadding(0,0,0,0);sizeFocus(enter);
   search.addView(enter,new LinearLayout.LayoutParams(dp(48),dp(48)));
   center.addView(search,new LinearLayout.LayoutParams(Math.min(dp(472),getResources().getDisplayMetrics().widthPixels-dp(42)),dp(48)));gap(center,18);
-  GridLayout grid=new GridLayout();grid.setUseDefaultMargins(false);
-  int cols=Math.max(3,(int)((getResources().getDisplayMetrics().widthPixels-dp(48))/dp(114)));
-  int col=0;
-  for(String[] x:quickLinks()){
-   if(col>0)gap(grid,dp(10));
-   LinearLayout tile=col();tile.setBackground(rounded(0xff302d38,12,0xff494552));tile.setPadding(dp(8),dp(10),dp(8),dp(10));tile.setGravity(Gravity.CENTER);
-   String host=hostOf(x[1]);
-   TextView icon=label(host.isEmpty()?"●":host.substring(0,1).toUpperCase(),18,FG);icon.setTypeface(null,Typeface.BOLD);icon.setGravity(Gravity.CENTER);tile.addView(icon);
-   gap(tile,6);
-   TextView nm=label(host.isEmpty()?x[0]:host,12,MUTED);nm.setMaxLines(1);nm.setEllipsize(android.text.TextUtils.TruncateAt.END);nm.setGravity(Gravity.CENTER);tile.addView(nm);
-   tile.setOnClickListener(v->go(x[1]));
-   grid.addView(tile,new GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(col,new GridLayout.ColumnSpec(-2,dp(104),1f))));
-   col++;
-   if(col>=cols){col=0;gap(grid,dp(10));grid.addView(new View(this),new GridLayout.LayoutParams());}
+  center.addView(label(tr("Закладки · удерживайте OK для изменения","Bookmarks · hold OK to edit"),13,MUTED));
+  gap(center,8);
+  ArrayList<String[]> items=quickLinks();
+  int cols=Math.max(1,Math.min(6,(getResources().getDisplayMetrics().widthPixels-dp(36))/dp(112)));
+  LinearLayout line=null;
+  for(int i=0;i<=items.size();i++){
+   if(i%cols==0){line=row();line.setGravity(Gravity.CENTER_HORIZONTAL);center.addView(line,new LinearLayout.LayoutParams(-1,-2));}
+   Button tile;
+   if(i==items.size()){
+    tile=chip("+",tr("Добавить сайт","Add site"),()->editBookmark(null,"",""));font(tile,24);
+   }else{
+    String[] item=items.get(i);
+    String siteName=item[0];
+    String initial=siteName.substring(0,siteName.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT);
+    tile=chip(initial+"\n"+siteName,siteName,()->go(item[1]));
+    tile.setSingleLine(false);tile.setMaxLines(2);tile.setGravity(Gravity.CENTER);
+    tile.setPadding(dp(6),0,dp(6),0);
+    tile.setOnLongClickListener(v->{editBookmark(item,item[0],item[1]);return true;});
+   }
+   LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(104),dp(78));
+   lp.setMargins(dp(4),dp(4),dp(4),dp(4));line.addView(tile,lp);
   }
-  if(col>0)gap(grid,dp(10));
-  GridLayout.LayoutParams alp=new GridLayout.LayoutParams(GridLayout.spec(0),GridLayout.spec(col,new GridLayout.ColumnSpec(-2,dp(104),1f)));
-  Button add=chip("+",tr("Добавить сайт","Add site"),this::addQuickLink);
-  add.setBackground(rounded(0,12,0xff494552));add.setTextColor(MUTED);font(add,22);
-  grid.addView(add,alp);
-  grid.setGravity(Gravity.CENTER_HORIZONTAL);
-  center.addView(grid,new LinearLayout.LayoutParams(-1,-2));gap(center,18);
  }
- private String hostOf(String u){try{return Uri.parse(u).getHost().replaceFirst("^www\\.","");}catch(Exception e){return "";}}
- private java.util.List<String[]> quickLinks(){
-  java.util.List<String[]> out=new java.util.List.of();
-  try{JSONArray a=new JSONArray(prefs.getString("quick",null));out=new java.util.ArrayList<>();for(int i=0;i<a.length();i++){out.add(new String[]{a.getJSONObject(i).optString("icon","●"),a.getJSONObject(i).optString("url","")});}}catch(Exception ignored){}
-  if(out.isEmpty())out=java.util.Arrays.asList(new String[]{"▶","https://www.youtube.com/"},new String[]{"</>","https://github.com/"},new String[]{"◇","https://modrinth.com/"},new String[]{"△","https://wiki.archlinux.org/"});
+ private String bookmarkUrl(String raw){
+  if(raw==null)return "";
+  String v=raw.trim();
+  if(v.isEmpty()||v.contains("\\")||v.matches(".*\\s.*"))return "";
+  boolean bare=!v.contains("://");
+  try{
+   java.net.URI u=new java.net.URI(bare?"https://"+v:v);
+   String h=u.getHost();
+   if(h==null||u.getUserInfo()!=null||u.getPort()>65535||!web(u.toString()))return "";
+   if(bare&&!h.contains(".")&&!h.equals("localhost")&&!h.startsWith("["))return "";
+   return u.getRawPath().isEmpty()?u.toString().replaceFirst("(?=[?#]|$)","/"):u.toString();
+  }catch(Exception e){return "";}
+ }
+ private String hostOf(String u){return Uri.parse(u).getHost().replaceFirst("^www\\.","");}
+ private void migrateBookmarks(){
+  if(!prefs.contains("bookmarks")||prefs.getBoolean("marksMigrated067",false))return;
+  try{
+   JSONArray legacy=new JSONArray(prefs.getString("bookmarks","[]"));
+   ArrayList<String[]> links=quickLinks();
+   HashSet<String> seen=new HashSet<>();
+   for(String[] pair:links)seen.add(pair[1]);
+   for(int i=0;i<legacy.length();i++){
+    String u=bookmarkUrl(legacy.optString(i,""));
+    if(!u.isEmpty()&&seen.add(u))links.add(new String[]{hostOf(u),u});
+   }
+   prefs.edit().putString("quick",encodeMarks(links)).putBoolean("marksMigrated067",true).apply();
+  }catch(JSONException ignored){/* Leave original preferences intact. */}
+ }
+ private String encodeMarks(ArrayList<String[]> list)throws JSONException{
+  JSONArray a=new JSONArray();
+  for(String[] x:list)a.put(new JSONObject().put("name",x[0]).put("url",x[1]));
+  return a.toString();
+ }
+ private ArrayList<String[]> quickLinks(){
+  ArrayList<String[]> out=new ArrayList<>();
+  if(!prefs.contains("quick")){
+   for(String host:new String[]{"www.youtube.com","github.com","modrinth.com","wiki.archlinux.org"}){
+    String u="https://"+host+"/";out.add(new String[]{hostOf(u),u});
+   }
+   return out;
+  }
+  try{
+   JSONArray a=new JSONArray(prefs.getString("quick","[]"));
+   for(int i=0;i<a.length();i++){
+    JSONObject o=a.optJSONObject(i);if(o==null)continue;
+    String u=bookmarkUrl(o.optString("url",""));if(u.isEmpty())continue;
+    String name=o.optString("name","").trim();
+    out.add(new String[]{name.isEmpty()?hostOf(u):name,u});
+   }
+  }catch(JSONException ignored){}
   return out;
  }
- private void saveQuickLinks(java.util.List<String[]> list){try{JSONArray a=new JSONArray();for(String[] x:list){JSONObject o=new JSONObject();o.put("icon",x[0]);o.put("url",x[1]);a.put(o);}prefs.edit().putString("quick",a.toString()).apply();}catch(Exception ignored){}}
- private void addQuickLink(){
-  Dialog d=new Dialog(this);LinearLayout box=panel(d,tr("Добавить сайт","Add site"));
-  EditText f=field(tr("Адрес сайта","Site address"),false);box.addView(f,new LinearLayout.LayoutParams(-1,dp(44)));gap(box,10);
-  addButton(box,tr("Добавить","Add"),tr("Добавить","Add"),()->{String u=hostOf(f.getText().toString()).isEmpty()?nativeTarget(f.getText().toString()):"https://"+f.getText().toString().trim();if(!web(u)){toast(tr("Неверный адрес","Invalid address"));return;}java.util.List<String[]> list=new java.util.ArrayList<>(quickLinks());for(String[] x:list)if(x[1].equals(u)){list.remove(x);break;}if(list.size()<24)list.add(new String[]{"●",u});saveQuickLinks(list);d.dismiss();toast(tr("Кнопки обновлены","Shortcuts updated"));select(active);},true,0);
-  d.show();
+ private String[] findBookmark(String url){
+  String key=bookmarkUrl(url);if(key.isEmpty())return null;
+  for(String[] item:quickLinks())if(item[1].equals(key))return item;
+  return null;
  }
-
+ private void editBookmark(String[] old,String title,String url){
+  Dialog d=new Dialog(this);
+  LinearLayout box=panel(d,tr("Закладки","Bookmarks"));
+  EditText name=field(tr("Название","Name"),false),addr=field(tr("Адрес","Address"),false);
+  name.setText(title);addr.setText(url);
+  for(EditText f:new EditText[]{name,addr}){
+   gap(box,10);box.addView(f,new LinearLayout.LayoutParams(-1,dp(44)));
+  }
+  gap(box,12);
+  option(box,tr("Сохранить","Save"),()->{
+   String u=bookmarkUrl(addr.getText().toString());
+   if(u.isEmpty()){addr.setError(tr("Проверьте адрес","Check address"));addr.requestFocus();return;}
+   if(findBookmark(u)!=null&&(old==null||!old[1].equals(u))){
+    addr.setError(tr("Уже в закладках","Already bookmarked"));addr.requestFocus();return;
+   }
+   String n=name.getText().toString().trim();
+   commitBookmark(d,old,new String[]{n.isEmpty()?hostOf(u):n,u});
+  },true);
+  if(old!=null){gap(box,8);option(box,tr("Удалить","Remove"),()->commitBookmark(d,old,null),false);}
+  d.show();(url.isEmpty()?addr:name).requestFocus();
+ }
+ private void commitBookmark(Dialog d,String[] old,String[] next){
+  ArrayList<String[]> list=quickLinks();
+  if(old==null)list.add(next);
+  else for(int i=0;i<list.size();i++)if(list.get(i)[1].equals(old[1])){
+   if(next==null)list.remove(i);else list.set(i,next);break;
+  }
+  try{
+   prefs.edit().putString("quick",encodeMarks(list)).apply();
+  }catch(JSONException e){toast(tr("Ошибка сохранения","Save failed"));return;}
+  d.dismiss();hideKeyboard();
+  if(tab().view==null)select(active);else sync();
+ }
  private void place(Dialog d,LinearLayout body,int width){
   d.requestWindowFeature(Window.FEATURE_NO_TITLE);
   ScrollView sc=new ScrollView(this);sc.setFillViewport(false);sc.setVerticalScrollBarEnabled(false);

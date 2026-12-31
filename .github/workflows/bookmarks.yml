@@ -1,0 +1,62 @@
+name: Bookmark preview builds
+on:
+  push:
+    branches: [bookmarks-067]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-3-dev squashfs-tools libwebkit2gtk-4.1-0 xvfb xauth xdotool imagemagick dbus-x11 at-spi2-core python3-pyatspi
+          cargo test --locked --manifest-path linux/Cargo.toml
+          bash tools/repack-067.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Linux-preview
+          path: dist/rusty-0.6.7-x86_64.AppImage
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test/bin/pip" install playwright
+          "$RUNNER_TEMP/test/bin/python" tools/test-windows-home.py
+      - run: TEST_BOOKMARKS=1 NO_AT_BRIDGE=0 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.7-x86_64.AppImage screenshots/linux
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked --release --manifest-path windows/Cargo.toml
+      - run: cargo build --locked --release --manifest-path windows/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-preview
+          path: windows/target/release/rusty-windows.exe
+  tv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          export RUSTY_ANDROID_KEYSTORE="$RUNNER_TEMP/preview.p12"
+          export RUSTY_ANDROID_KEYPASS_FILE="$RUNNER_TEMP/preview.pass"
+          openssl rand -hex 24 > "$RUSTY_ANDROID_KEYPASS_FILE"
+          keytool -genkeypair -storetype PKCS12 -keystore "$RUSTY_ANDROID_KEYSTORE" -alias rusty-android -keyalg RSA -keysize 2048 -validity 60 -dname "CN=Rusty Preview" -storepass:file "$RUSTY_ANDROID_KEYPASS_FILE"
+          bash android/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-TV-test-only
+          path: dist/rusty-0.6.7-android.apk

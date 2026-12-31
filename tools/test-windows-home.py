@@ -29,9 +29,20 @@ with sync_playwright() as pw:
   assert p.locator('#bookmarkList .tile').count()>=5
   assert p.locator('#bookmarkList .tile.add').count()==1
   p.locator('#bookmarkList .tile.add').click()
-  p.locator('#bookmarkList .tile.add input').fill('example.org')
-  p.keyboard.press('Enter')
-  assert p.evaluate("window.ipc.calls.some(c=>c.cmd==='quick_add'&&c.value==='example.org')")
+  assert p.evaluate("window.ipc.calls.at(-1).value==='bookmark'")
+  p.evaluate('s=>window.setState({...s,panel:"bookmark"})',state)
+  url=p.locator('#editMark input').last
+  for bad in ['javascript:alert(1)','https://github.com','data:text/html,test']:
+   url.fill(bad);url.press('Enter')
+   assert p.locator('#editMark p').inner_text()
+  url.fill('example.org/path?q=1#test');url.press('Enter')
+  assert p.evaluate("window.ipc.calls.at(-1).cmd==='bookmark_save' && JSON.parse(window.ipc.calls.at(-1).value)[2]==='https://example.org/path?q=1#test'")
+  p.evaluate('s=>window.setState(s)',state)
+  p.locator('.tile .rm').first.click()
+  p.evaluate('s=>window.setState({...s,panel:"bookmark"})',state)
+  p.locator('#editMark button').last.click()
+  assert p.evaluate("window.ipc.calls.at(-1).cmd==='bookmark_remove'")
+  p.evaluate('s=>window.setState(s)',state)
   if w==1180:
    p.evaluate('s=>window.setState({...s,panel:"settings"})',state)
    assert p.get_by_text('Тема оформления',exact=True).is_visible()

@@ -2,6 +2,7 @@
 // The original 0.6.2 Rusty executable and all non-appearance functionality are retained.
 use std::{cell::{Cell,RefCell},ffi::{c_char,c_int,c_uint,c_void,CStr,CString},fs,path::{Path,PathBuf},ptr::null_mut,os::unix::ffi::OsStrExt};
 mod vault_ui;
+mod bookmarks;
 type P=*mut c_void;
 #[repr(C)]struct List{data:P,next:*mut List,prev:*mut List}
 #[repr(C)]#[derive(Clone,Copy)]struct Rgba{red:f64,green:f64,blue:f64,alpha:f64}
@@ -134,7 +135,7 @@ unsafe extern "C" fn scan(_:P)->c_int{
  // Widget construction can synchronously emit signals. Hold references during the scan
  // so inserting a preference row or updating label markup cannot invalidate pointers.
  for &w in &all{g_object_ref(w);}
- for &w in &all{let name=text(gtk_widget_get_name(w));if name=="prefs"{add_pref(w)}if name=="bar"{vault_ui::toolbar(w)}refresh_logo(w,&t);}
+ for &w in &all{let name=text(gtk_widget_get_name(w));if name=="prefs"{add_pref(w)}if name=="bar"{vault_ui::toolbar(w);bookmarks::toolbar(w)}refresh_logo(w,&t);}
  for w in all{g_object_unref(w);}
  1
 }
