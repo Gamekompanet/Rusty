@@ -4,6 +4,7 @@ use std::{cell::{Cell,RefCell},ffi::{c_char,c_int,c_uint,c_void,CStr,CString},fs
 mod vault_ui;
 mod bookmarks;
 mod fullscreen;
+mod tab_plus;
 type P=*mut c_void;
 #[repr(C)]struct List{data:P,next:*mut List,prev:*mut List}
 #[repr(C)]#[derive(Clone,Copy)]struct Rgba{red:f64,green:f64,blue:f64,alpha:f64}
@@ -79,6 +80,8 @@ unsafe fn windows()->Vec<P>{let list=gtk_window_list_toplevels();let mut v=vec![
 fn css(t:&Theme)->String{
  let a=&t.accent;let h=hover(a);let fg=contrast(a);
  let mut s=format!(r##"
+button#rusty-tab-plus {{background:transparent;color:#c7c7d0;min-width:31px;min-height:28px;padding:0;border:0;border-radius:7px;font:20px Sans}}
+button#rusty-tab-plus:hover,button#rusty-tab-plus:focus {{background:#343641;color:white}}
 button#plus {{background:{a};color:{fg}}}
 button#plus:hover {{background:{h};color:{fg}}}
 #bar entry:focus,#sky entry:focus {{border-color:{a};caret-color:{a}}}
@@ -137,6 +140,7 @@ unsafe extern "C" fn scan(_:P)->c_int{
  // so inserting a preference row or updating label markup cannot invalidate pointers.
  for &w in &all{g_object_ref(w);}
  for &w in &all{let name=text(gtk_widget_get_name(w));if name=="prefs"{add_pref(w)}if name=="bar"{vault_ui::toolbar(w);bookmarks::toolbar(w);fullscreen::install(w)}refresh_logo(w,&t);}
+ tab_plus::install(&all);
  for w in all{g_object_unref(w);}
  1
 }

@@ -306,7 +306,7 @@ jobs:
             [[ "$newest" == "$tag" ]] || exit 0
           fi
           [[ "$v" == "$(sed -n 's/^version = "\([^"]*\)"/\1/p' windows/Cargo.toml)" ]]
-          notes="Rusty $v. В полноэкранном режиме плеера и по F11 скрываются адресная строка и вкладки."
+          notes="Rusty $v. Кнопка «+» после последней вкладки открывает новую вкладку. Кнопка на верхней панели сохранена."
           if [[ "$STABLE" != true ]]; then
             # Keep the last signed TV release available through releases/latest/download.
             # Never include the ephemeral emulator build in the stable channel.
