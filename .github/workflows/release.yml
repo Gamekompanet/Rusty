@@ -218,8 +218,11 @@ jobs:
           set -o pipefail
           sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "platform-tools" "system-images;android-29;android-tv;x86"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/rusty-avds"
-          export ANDROID_USER_HOME="$RUNNER_TEMP/rusty-android-user"
+          export ANDROID_USER_HOME="$HOME/.android"
           mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          # Initialize ADB before the first boot so the emulator sees the runner host key.
+          adb start-server
+          test -s "$ANDROID_USER_HOME/adbkey.pub"
           avdmanager list device
           printf 'no\n' | avdmanager create avd --force --name rusty-tv --package "system-images;android-29;android-tv;x86" --device tv_1080p --path "$ANDROID_AVD_HOME/rusty-tv.avd"
           # Both tools must use the same explicit AVD directory.
