@@ -8,7 +8,21 @@ profile=$(mktemp -d)
 export XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache"
 export GDK_BACKEND=x11
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$profile/www"
-printf '<!doctype html><title>Rusty UI smoke OK</title><p>Local page loaded</p>' > "$profile/www/index.html"
+cat > "$profile/www/index.html" <<'HTML'
+<!doctype html><title>Rusty UI smoke OK</title>
+<style>body{margin:0}button{width:100vw;height:100vh;background:#147968}</style>
+<button onclick="this.requestFullscreen()">Local fullscreen test</button>
+<script>
+function report(){
+ document.title='Rusty UI smoke OK '+(document.fullscreenElement?'player':'page')+' '+innerWidth+'x'+innerHeight
+}
+window.onresize=report;document.onfullscreenchange=report;report()
+</script>
+HTML
+if [[ "${TEST_FULLSCREEN:-0}" == 1 ]]; then
+  openbox --sm-disable > "$out/openbox.log" 2>&1 &
+  sleep 1
+fi
 python3 -m http.server 18766 --bind 127.0.0.1 --directory "$profile/www" > "$out/server.log" 2>&1 &
 server=$!
 "$app" --appimage-extract-and-run > "$out/browser.log" 2>&1 &
@@ -64,6 +78,31 @@ if [[ "${TEST_BOOKMARKS:-0}" == 1 ]]; then
   click_named Закладки
   click_named Удалить
   grep -Fx '[]' "$marks"
+fi
+if [[ "${TEST_FULLSCREEN:-0}" == 1 ]]; then
+  wait_view(){
+    local expected="$1"
+    for _ in $(seq 1 50); do
+      title=$(xdotool getwindowname "$wid" || true)
+      [[ "$title" == *"$expected"* ]] && return 0
+      sleep .2
+    done
+    echo "Expected $expected, got $title"
+    cat "$out/browser.log"
+    exit 1
+  }
+  xdotool windowactivate --sync "$wid"
+  sleep 1
+  xdotool key F11
+  wait_view 'page 1280x900'
+  xdotool key F11
+  wait_view 'page 1180x'
+  xdotool mousemove --window "$wid" 460 320 click 1
+  wait_view 'player 1280x900'
+  import -window "$wid" "$out/fullscreen.png"
+  xdotool key Escape
+  wait_view 'page 1180x'
+  echo 'F11, HTML fullscreen, full viewport and Escape verified'
 fi
 xdotool key ctrl+w
 sleep 1

@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
  static { System.loadLibrary("rusty_android"); }
  private static native String nativeTarget(String input);
  private static native String nativeVault(String dir,String cmd,String payload);
- static final String VERSION="0.6.7", PACKAGE="com.gamekompanet.rusty";
+ static final String VERSION="0.6.8", PACKAGE="com.gamekompanet.rusty";
  static final String ROOT="https://github.com/Gamekompanet/Rusty/releases/latest/download/";
  static final String CERT="ad4656d86967e9b411145299cd23733384650ef49a38aaa312ddb58908edcbd9";
  private final int BG=0xff15161c, BAR=0xff1e2028, CARD=0xff30323d, FG=0xfffaf5f2, MUTED=0xffbfc0cc;

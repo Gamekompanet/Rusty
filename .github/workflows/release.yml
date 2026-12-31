@@ -45,7 +45,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           chmod +x "dist/rusty-$VERSION-x86_64.AppImage"
-          TEST_BOOKMARKS=1 NO_AT_BRIDGE=0 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/new
+          TEST_BOOKMARKS=1 TEST_FULLSCREEN=1 NO_AT_BRIDGE=0 dbus-run-session -- xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh "dist/rusty-$VERSION-x86_64.AppImage" screenshots/new
           if [[ "$VERSION" == "0.6.1" ]]; then
             chmod +x dist/rusty-0.6.0-x86_64.AppImage
             xvfb-run -a -s '-screen 0 1280x900x24' bash tools/smoke-linux-ui.sh dist/rusty-0.6.0-x86_64.AppImage screenshots/before
@@ -306,7 +306,7 @@ jobs:
             [[ "$newest" == "$tag" ]] || exit 0
           fi
           [[ "$v" == "$(sed -n 's/^version = "\([^"]*\)"/\1/p' windows/Cargo.toml)" ]]
-          notes="Закладки в Rusty $v. Сохранение и редактирование через звезду, Ctrl+D в Windows, проверка адресов и защита от дублей."
+          notes="Rusty $v. В полноэкранном режиме плеера и по F11 скрываются адресная строка и вкладки."
           if [[ "$STABLE" != true ]]; then
             # Keep the last signed TV release available through releases/latest/download.
             # Never include the ephemeral emulator build in the stable channel.
@@ -328,7 +328,7 @@ jobs:
             grep -F 'certificate SHA-256 digest: ad4656d86967e9b411145299cd23733384650ef49a38aaa312ddb58908edcbd9' signed-tv/cert.txt
             notes="$notes Обновление $v доступно для Linux и Windows. Для Android TV сохранён стабильный подписанный APK $av без изменений."
           else
-            notes="$notes На Android TV удерживайте OK на плитке для редактирования."
+            notes="$notes В комплект входит подписанный APK для Android TV."
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
             # Existing release: migration or idempotent retry, never overwrite a stable build.
