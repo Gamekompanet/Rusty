@@ -4,9 +4,9 @@ mod vault_ui;
 use zeroize::Zeroize;
 use std::{cell::RefCell,collections::HashMap,env,fs,io::Read,path::{Path,PathBuf},process::Command,sync::{Arc,atomic::{AtomicBool,AtomicU64,Ordering}},time::{Duration,Instant}};
 use sha2::{Sha256,Digest};
-use tao::{dpi::{LogicalPosition,LogicalSize},event::{Event,WindowEvent},event_loop::{ControlFlow,EventLoopBuilder,EventLoopProxy},window::{Icon,Window,WindowBuilder},platform::windows::WindowBuilderExtWindows};
+use tao::{dpi::{LogicalPosition,LogicalSize},event::{Event,WindowEvent},event_loop::{ControlFlow,EventLoopBuilder,EventLoopProxy},window::{Fullscreen,Icon,Window,WindowBuilder},platform::windows::WindowBuilderExtWindows};
 use wry::{WebView,WebViewBuilder,WebViewExtWindows,WebViewBuilderExtWindows,WebContext,Rect,NewWindowResponse,PageLoadEvent,ProxyConfig,ProxyEndpoint};
-use webview2_com::{DownloadStartingEventHandler,AcceleratorKeyPressedEventHandler,Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{ContainsFullScreenElementChangedEventHandler,DownloadStartingEventHandler,AcceleratorKeyPressedEventHandler,Microsoft::Web::WebView2::Win32::*};
 use windows::{core::{Interface,HSTRING,PWSTR},Win32::{System::Com::CoTaskMemFree,UI::{WindowsAndMessaging::{MessageBoxW,MB_OK,MB_ICONERROR},Input::KeyboardAndMouse::GetKeyState}}};
 const VERSION:&str=env!("CARGO_PKG_VERSION");
 const ROOT:&str="https://github.com/Gamekompanet/Rusty/releases/download/windows-latest/";
@@ -21,8 +21,8 @@ struct Tab{info:TabInfo,view:Option<WebView>,zoom:f64}
 #[derive(Clone,Serialize)]struct Transfer{id:u64,name:String,path:PathBuf,bytes:i64,total:i64,status:String}
 #[derive(Debug,Clone)]struct Update{version:String,hash:String}
 #[derive(Deserialize)]struct UiCommand{cmd:String,value:String}
-enum Msg{Ui(String),Navigate(u64,String,bool),Title(u64,String),New(String),Download(Transfer),Update(Result<Option<Update>,String>),Staged(Result<(PathBuf,PathBuf,String),String>)}
-struct App{window:Window,chrome:WebView,context:WebContext,_ui_context:WebContext,tabs:Vec<Tab>,active:u64,settings:Settings,dir:PathBuf,panel:String,transfers:Vec<Transfer>,proxy:EventLoopProxy<Msg>,update:Option<Update>,update_status:String,checking:bool,last_check:Instant,smoke:bool,first_ready:bool,vault:Option<rusty_vault::Vault>,vault_activity:Instant,vault_smoke:bool,chrome_ready:Arc<AtomicBool>,vault_privacy:bool}
+enum Msg{PageFullscreen(u64,bool),Escape,Ui(String),Navigate(u64,String,bool),Title(u64,String),New(String),Download(Transfer),Update(Result<Option<Update>,String>),Staged(Result<(PathBuf,PathBuf,String),String>)}
+struct App{manual_full:bool,video_full:Option<u64>,window:Window,chrome:WebView,context:WebContext,_ui_context:WebContext,tabs:Vec<Tab>,active:u64,settings:Settings,dir:PathBuf,panel:String,transfers:Vec<Transfer>,proxy:EventLoopProxy<Msg>,update:Option<Update>,update_status:String,checking:bool,last_check:Instant,smoke:bool,first_ready:bool,vault:Option<rusty_vault::Vault>,vault_activity:Instant,vault_smoke:bool,chrome_ready:Arc<AtomicBool>,vault_privacy:bool}
 fn uid()->u64{IDS.fetch_add(1,Ordering::Relaxed)}
 fn target(s:&str)->String{let s=s.trim();let lo=s.to_lowercase();if s.is_empty(){return "".into()}if !s.chars().any(char::is_whitespace){if lo.starts_with("https://")||lo.starts_with("http://"){return s.into()}let host=s.split(['/', '?','#']).next().unwrap_or("");if !host.contains('@')&&!s.contains("://")&&(host.contains('.')||host.split(':').next()==Some("localhost")||host.starts_with('[')){return format!("https://{s}")}}let mut q=String::new();for b in s.bytes(){if b.is_ascii_alphanumeric(){q.push(b as char)}else{q.push_str(&format!("%{b:02X}"))}}format!("https://duckduckgo.com/?q={q}")}
 fn safe_web(u:&str)->bool{u.starts_with("http://")||u.starts_with("https://")}
@@ -49,12 +49,27 @@ fn download_hooks(view:&WebView,proxy:EventLoopProxy<Msg>)->windows::core::Resul
         OPS.with(|ops|ops.borrow_mut().insert(id,op));let _=proxy.send_event(Msg::Download(Transfer{id,name,path:p,bytes:0,total:0,status:"active".into()}));Ok(())
     })),&mut Default::default())?;}Ok(())
 }
+fn watch_fullscreen(view:&WebView,id:u64,proxy:EventLoopProxy<Msg>)->windows::core::Result<()>{
+    unsafe {
+        view.webview().add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender,_|{
+                if let Some(web)=sender {
+                    let mut full=windows::core::BOOL(0);
+                    web.ContainsFullScreenElement(&mut full)?;
+                    let _=proxy.send_event(Msg::PageFullscreen(id,full.as_bool()));
+                }
+                Ok(())
+            })), &mut Default::default())?;
+    }
+    Ok(())
+}
 fn keyboard_hooks(view:&WebView,proxy:EventLoopProxy<Msg>)->windows::core::Result<()>{
     unsafe{view.controller().add_AcceleratorKeyPressed(&AcceleratorKeyPressedEventHandler::create(Box::new(move|_,args|{
         let Some(args)=args else{return Ok(())};let mut kind=COREWEBVIEW2_KEY_EVENT_KIND::default();args.KeyEventKind(&mut kind)?;
         if kind!=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN&&kind!=COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN{return Ok(())}
         let mut key=0;args.VirtualKey(&mut key)?;let ctrl=GetKeyState(0x11)<0;let alt=GetKeyState(0x12)<0;
-        let cmd=if ctrl{match key{0x44=>"bookmark_current",0x54=>"new",0x57=>"close_current",0x4c=>"address",0x4a=>"downloads",0xbc=>"settings",0x52=>"reload",0xbb|0x6b=>"zoom_in",0xbd|0x6d=>"zoom_out",0x30=>"zoom_reset",_=>""}}else if alt{match key{0x25=>"back",0x27=>"forward",0x24=>"home",_=>""}}else if key==0x74{"reload"}else{""};
+        if key==0x1b {let _=proxy.send_event(Msg::Escape);return Ok(())}
+        let cmd=if key==0x7a{"fullscreen"}else if ctrl{match key{0x44=>"bookmark_current",0x54=>"new",0x57=>"close_current",0x4c=>"address",0x4a=>"downloads",0xbc=>"settings",0x52=>"reload",0xbb|0x6b=>"zoom_in",0xbd|0x6d=>"zoom_out",0x30=>"zoom_reset",_=>""}}else if alt{match key{0x25=>"back",0x27=>"forward",0x24=>"home",_=>""}}else if key==0x74{"reload"}else{""};
         if !cmd.is_empty(){args.SetHandled(true)?;let _=proxy.send_event(Msg::Ui(serde_json::json!({"cmd":cmd,"value":""}).to_string()));}Ok(())
     })),&mut Default::default())?;}Ok(())
 }
@@ -79,29 +94,59 @@ fn appearance_commit(&mut self){save_settings(&self.dir,&self.settings);self.app
 fn index(&self,id:u64)->Option<usize>{self.tabs.iter().position(|t|t.info.id==id)}
 fn active_index(&self)->usize{self.index(self.active).unwrap_or(0)}
 fn size(&self)->(u32,u32){let s=self.window.inner_size().to_logical::<u32>(self.window.scale_factor());(s.width,s.height)}
-fn page_bounds(&self)->Rect{let(w,h)=self.size();rect(0,92,w.saturating_sub(if self.panel.is_empty(){0}else if self.panel=="vault"{416}else{366}),h.saturating_sub(92))}
-fn layout(&self){let(w,h)=self.size();let _=self.chrome.set_bounds(rect(0,0,w,h));for t in &self.tabs{if let Some(v)=&t.view{let _=v.set_bounds(self.page_bounds());let _=v.set_visible(t.info.id==self.active&&!t.info.url.is_empty()&&self.panel!="vault");}}}
+fn full(&self)->bool { self.manual_full || self.video_full==Some(self.active) }
+fn apply_full(&self){
+    let target=self.full();
+    if self.window.fullscreen().is_some()!=target {
+        self.window.set_fullscreen(target.then_some(Fullscreen::Borderless(None)));
+    }
+    self.layout();
+    if target {
+        if let Some(v)=&self.tabs[self.active_index()].view {let _=v.focus();}
+    }
+}
+fn restore(&mut self){
+    if self.full(){
+        if self.video_full.take().is_some(){
+            if let Some(v)=&self.tabs[self.active_index()].view {
+                let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})");
+            }
+        }
+        self.manual_full=false;
+        self.apply_full();
+    }
+}
+fn toggle_full(&mut self){
+    if self.full(){ self.restore();return }
+    if self.tabs[self.active_index()].view.is_none()||self.panel=="vault"{return}
+    self.panel.clear();
+    self.manual_full=true;
+    self.sync();
+    self.apply_full();
+}
+fn page_bounds(&self)->Rect{let(w,h)=self.size();if self.full(){return rect(0,0,w,h)}rect(0,92,w.saturating_sub(if self.panel.is_empty(){0}else if self.panel=="vault"{416}else{366}),h.saturating_sub(92))}
+fn layout(&self){let(w,h)=self.size();let _=self.chrome.set_visible(!self.full());let _=self.chrome.set_bounds(rect(0,0,w,h));for t in &self.tabs{if let Some(v)=&t.view{let _=v.set_bounds(self.page_bounds());let _=v.set_visible(t.info.id==self.active&&!t.info.url.is_empty()&&self.panel!="vault");}}}
 fn sync(&mut self){if self.panel!="vault"{self.vault=None;}for t in &mut self.tabs{if let Some(v)=&t.view{unsafe{let mut b=windows::core::BOOL(0);if v.webview().CanGoBack(&mut b).is_ok(){t.info.back=b.as_bool()}if v.webview().CanGoForward(&mut b).is_ok(){t.info.forward=b.as_bool()}}}}let data=serde_json::json!({"tabs":self.tabs.iter().map(|x|&x.info).collect::<Vec<_>>(),"active":self.active,"lang":self.settings.lang,"bookmarks":self.settings.bookmarks,"quick":self.settings.quick,"panel":self.panel,"transfers":self.transfers,"proxy":self.settings.proxy,"accent":self.settings.accent,"wallpaper":self.settings.wallpaper,"version":VERSION,"autoUpdate":self.settings.auto_update,"updateStatus":self.update_status,"updateReady":self.update.is_some()});let _=self.chrome.evaluate_script(&format!("if(window.setState)window.setState({data})"));let title=&self.tabs[self.active_index()].info.title;self.window.set_title(&format!("{} — rusty",if title.is_empty(){"rusty"}else{title}));}
-fn new_tab(&mut self,u:&str){if self.panel=="vault"{self.panel.clear();self.vault=None;}let id=uid();self.tabs.push(Tab{info:TabInfo{id,title:String::new(),url:String::new(),loading:false,back:false,forward:false},view:None,zoom:1.0});self.active=id;if !u.is_empty(){self.go(u);}self.layout();self.sync();}
+fn new_tab(&mut self,u:&str){self.restore();if self.panel=="vault"{self.panel.clear();self.vault=None;}let id=uid();self.tabs.push(Tab{info:TabInfo{id,title:String::new(),url:String::new(),loading:false,back:false,forward:false},view:None,zoom:1.0});self.active=id;if !u.is_empty(){self.go(u);}self.layout();self.sync();}
 fn build_tab(&mut self,i:usize,u:&str)->Result<(),String>{let id=self.tabs[i].info.id;let p=self.proxy.clone();let p2=p.clone();let p3=p.clone();let bounds=self.page_bounds();let mut b=WebViewBuilder::new_with_web_context(&mut self.context).with_bounds(bounds).with_url(u).with_hotkeys_zoom(true).with_navigation_handler(|u|safe_web(&u)||u=="about:blank").with_new_window_req_handler(move|u,_|{if safe_web(&u){let _=p.send_event(Msg::New(u));}NewWindowResponse::Deny}).with_document_title_changed_handler(move|t|{let _=p2.send_event(Msg::Title(id,t));}).with_on_page_load_handler(move|state,u|{let _=p3.send_event(Msg::Navigate(id,u,matches!(state,PageLoadEvent::Started)));});
 if let Some((host,port))=parse_proxy(&self.settings.proxy){b=b.with_proxy_config(ProxyConfig::Http(ProxyEndpoint{host,port}));}
-let v=b.build_as_child(&self.window).map_err(|e|e.to_string())?;download_hooks(&v,self.proxy.clone()).map_err(|e|e.to_string())?;let _=keyboard_hooks(&v,self.proxy.clone());self.tabs[i].view=Some(v);Ok(())}
-fn go(&mut self,u:&str){if self.panel=="vault"{self.panel.clear();self.vault=None;}let u=target(u);let i=self.active_index();if u.is_empty(){self.home();return}if !safe_web(&u){return}self.tabs[i].info.url=u.clone();self.tabs[i].info.title=u.clone();self.tabs[i].info.loading=true;
+let v=b.build_as_child(&self.window).map_err(|e|e.to_string())?;download_hooks(&v,self.proxy.clone()).map_err(|e|e.to_string())?;let _=keyboard_hooks(&v,self.proxy.clone());watch_fullscreen(&v,id,self.proxy.clone()).map_err(|e|e.to_string())?;self.tabs[i].view=Some(v);Ok(())}
+fn go(&mut self,u:&str){self.restore();if self.panel=="vault"{self.panel.clear();self.vault=None;}let u=target(u);let i=self.active_index();if u.is_empty(){self.home();return}if !safe_web(&u){return}self.tabs[i].info.url=u.clone();self.tabs[i].info.title=u.clone();self.tabs[i].info.loading=true;
 let result=if let Some(v)=&self.tabs[i].view{v.load_url(&u).map_err(|e|e.to_string())}else{self.build_tab(i,&u)};
 if let Err(e)=result{self.tabs[i].info.title=format!("Ошибка: {e}");self.tabs[i].info.url.clear();self.tabs[i].info.loading=false;self.update_status=e;self.panel="settings".into();}
 self.layout();self.sync();}
-fn home(&mut self){if self.panel=="vault"{self.panel.clear();self.vault=None;}let i=self.active_index();self.tabs[i].view=None;self.tabs[i].info.url.clear();self.tabs[i].info.title.clear();self.tabs[i].info.loading=false;self.tabs[i].info.back=false;self.tabs[i].info.forward=false;self.layout();self.sync();}
-fn close(&mut self,id:u64){if self.panel=="vault"{self.panel.clear();self.vault=None;}if let Some(i)=self.index(id){self.tabs.remove(i);if self.tabs.is_empty(){self.new_tab("");return}if self.active==id{self.active=self.tabs[i.min(self.tabs.len()-1)].info.id}}self.layout();self.sync();}
-fn panel(&mut self,name:&str){self.panel=if self.panel==name||name.is_empty(){String::new()}else{name.into()};self.layout();self.sync();}
+fn home(&mut self){self.restore();if self.panel=="vault"{self.panel.clear();self.vault=None;}let i=self.active_index();self.tabs[i].view=None;self.tabs[i].info.url.clear();self.tabs[i].info.title.clear();self.tabs[i].info.loading=false;self.tabs[i].info.back=false;self.tabs[i].info.forward=false;self.layout();self.sync();}
+fn close(&mut self,id:u64){self.restore();if self.panel=="vault"{self.panel.clear();self.vault=None;}if let Some(i)=self.index(id){self.tabs.remove(i);if self.tabs.is_empty(){self.new_tab("");return}if self.active==id{self.active=self.tabs[i.min(self.tabs.len()-1)].info.id}}self.layout();self.sync();}
+fn panel(&mut self,name:&str){self.restore();self.panel=if self.panel==name||name.is_empty(){String::new()}else{name.into()};self.layout();self.sync();}
 fn begin_check(&mut self){if self.checking{return}self.checking=true;self.last_check=Instant::now();self.update_status="Checking GitHub…".into();self.sync();let p=self.proxy.clone();std::thread::spawn(move||{let _=p.send_event(Msg::Update(check_update()));});}
 fn tick(&mut self){if self.vault.is_some() && self.vault_activity.elapsed()>=Duration::from_secs(300){self.vault=None;self.vault_status();}let mut changed=false;for d in &mut self.transfers{if d.status!="active"{continue}OPS.with(|ops|{let mut ops=ops.borrow_mut();if let Some(op)=ops.get(&d.id){unsafe{let mut bytes=0;let mut total=0;let mut state=COREWEBVIEW2_DOWNLOAD_STATE::default();let _=op.BytesReceived(&mut bytes);let _=op.TotalBytesToReceive(&mut total);let _=op.State(&mut state);if d.bytes!=bytes||d.total!=total{d.bytes=bytes;d.total=total;changed=true;}if state!=COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS{d.status=if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{"done".into()}else{"failed".into()};ops.remove(&d.id);changed=true;}}}})}if changed{self.sync()}if self.settings.auto_update&&self.last_check.elapsed()>=Duration::from_secs(21600){self.begin_check();}}
 fn ui(&mut self,mut raw:String,flow:&mut ControlFlow){let Ok(c)=serde_json::from_str::<UiCommand>(&raw)else{return};raw.zeroize();if c.cmd=="vault_smoke_failed"&&self.vault_smoke{let _=fs::write(self.dir.join("startup-error.txt"),&c.value);std::process::exit(3)}if c.cmd=="vault_smoke_done"&&self.vault_smoke{if self.vault.is_none(){let check=rusty_vault::Vault::open(&self.dir,"Test only master passphrase 482");if let Ok(v)=check{if v.records().len()==1&&v.records()[0].password=="fixture-only-secret"&&v.records()[0].email=="fixture@example.test"{std::process::exit(0)}}}std::process::exit(2)}if c.cmd.starts_with("vault_"){self.vault_command(&c.cmd,c.value);return}let i=self.active_index();let id=c.value.parse::<u64>().unwrap_or(0);match c.cmd.as_str(){
 "ready"=>{if self.smoke||self.vault_smoke{let _=fs::write(self.dir.join("startup-error.txt"),format!("Chrome ready; vault privacy available: {}",self.vault_privacy));}self.chrome_ready.store(true,Ordering::Release);self.appearance();self.sync();if !self.first_ready{self.first_ready=true;if self.vault_smoke{let _=self.chrome.evaluate_script(include_str!("vault_smoke.js"));}else if self.smoke{self.new_tab("http://127.0.0.1:18765/smoke.html");}else if self.settings.auto_update{self.begin_check();}}},
-"new"=>self.new_tab(""),"go"=>self.go(&c.value),"home"=>self.home(),"close"=>self.close(id),"close_current"=>self.close(self.active),"select"=>{if self.index(id).is_some(){self.active=id;self.layout();self.sync();}},
+"fullscreen"=>self.toggle_full(),"new"=>self.new_tab(""),"go"=>self.go(&c.value),"home"=>self.home(),"close"=>self.close(id),"close_current"=>self.close(self.active),"select"=>{self.restore();if self.index(id).is_some(){self.active=id;self.layout();self.sync();}},
 "reorder"=>{if let Some((a,b))=c.value.split_once(':'){if let (Some(x),Some(y))=(a.parse().ok().and_then(|id|self.index(id)),b.parse().ok().and_then(|id|self.index(id))){let t=self.tabs.remove(x);self.tabs.insert(y.min(self.tabs.len()),t);self.sync();}}},
-"address"=>{let _=self.chrome.focus();let _=self.chrome.evaluate_script("window.focusAddress()");},
+"address"=>{self.restore();let _=self.chrome.focus();let _=self.chrome.evaluate_script("window.focusAddress()");},
 "back"|"forward"|"reload"=>{if let Some(v)=&self.tabs[i].view{unsafe{let w=v.webview();let _=match c.cmd.as_str(){"back"=>w.GoBack(),"forward"=>w.GoForward(),_ if self.tabs[i].info.loading=>w.Stop(),_=>w.Reload()};}}},
- "bookmark_current"=>{let _=self.chrome.focus();let _=self.chrome.evaluate_script("document.getElementById('star').click()");},
+ "bookmark_current"=>{self.restore();let _=self.chrome.focus();let _=self.chrome.evaluate_script("document.getElementById('star').click()");},
  "bookmark_save"|"bookmark_remove"=>{
     if let Ok([old,name,url])=serde_json::from_str::<[String;3]>(&c.value){
         let links=&mut self.settings.quick;
@@ -149,13 +194,29 @@ let chrome_ref=&chrome;let vault_privacy=unsafe{(move || -> windows::core::Resul
  privacy.SetIsGeneralAutofillEnabled(false)?;
  Ok(())
 })().is_ok()};
-let _=keyboard_hooks(&chrome,proxy.clone());let id=uid();let mut a=App{window,chrome,context,_ui_context:ui_context,tabs:vec![Tab{info:TabInfo{id,title:String::new(),url:String::new(),loading:false,back:false,forward:false},view:None,zoom:1.0}],active:id,settings,dir,panel:String::new(),transfers:vec![],proxy,update:None,update_status:String::new(),checking:false,last_check:Instant::now(),smoke,first_ready:false,vault:None,vault_activity:Instant::now(),vault_smoke,chrome_ready,vault_privacy};let mut next_tick=Instant::now()+Duration::from_millis(300);
+let _=keyboard_hooks(&chrome,proxy.clone());let id=uid();let mut a=App{manual_full:false,video_full:None,window,chrome,context,_ui_context:ui_context,tabs:vec![Tab{info:TabInfo{id,title:String::new(),url:String::new(),loading:false,back:false,forward:false},view:None,zoom:1.0}],active:id,settings,dir,panel:String::new(),transfers:vec![],proxy,update:None,update_status:String::new(),checking:false,last_check:Instant::now(),smoke,first_ready:false,vault:None,vault_activity:Instant::now(),vault_smoke,chrome_ready,vault_privacy};let mut next_tick=Instant::now()+Duration::from_millis(300);
 event_loop.run(move|e,_,flow|{*flow=ControlFlow::WaitUntil(next_tick);match e{
 Event::WindowEvent{event:WindowEvent::CloseRequested,..}=>*flow=ControlFlow::Exit,
 Event::WindowEvent{event:WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..},..}=>a.layout(),
+Event::UserEvent(Msg::PageFullscreen(id,on))=>{
+    if id==a.active && a.panel!="vault" && a.tabs[a.active_index()].view.is_some(){
+        if on {a.panel.clear();a.video_full=Some(id);a.sync();}
+        else if a.video_full==Some(id){a.video_full=None;}
+        a.apply_full();
+    }
+},
+Event::UserEvent(Msg::Escape)=>{if a.manual_full&&a.video_full.is_none(){a.restore();}},
 Event::UserEvent(Msg::Ui(raw))=>a.ui(raw,flow),
 Event::UserEvent(Msg::New(u))=>a.new_tab(&u),
-Event::UserEvent(Msg::Title(id,t))=>{if let Some(i)=a.index(id){a.tabs[i].info.title=t.clone();a.sync();if a.smoke&&t=="Rusty local smoke OK"{std::process::exit(0)}}},
+Event::UserEvent(Msg::Title(id,t))=>{if let Some(i)=a.index(id){a.tabs[i].info.title=t.clone();a.sync();if a.smoke&&t=="Rusty local smoke OK"{
+    a.toggle_full();
+    assert!(a.full() && a.window.fullscreen().is_some());
+    let (w,h)=a.size();
+    assert_eq!(a.page_bounds().position,rect(0,0,w,h).position);
+    a.toggle_full();
+    assert!(!a.full() && a.window.fullscreen().is_none());
+    std::process::exit(0)
+}}},
 Event::UserEvent(Msg::Navigate(id,u,loading))=>{if let Some(i)=a.index(id){if safe_web(&u){a.tabs[i].info.url=u;}a.tabs[i].info.loading=loading;a.sync();}},
 Event::UserEvent(Msg::Download(d))=>{a.transfers.push(d);a.panel="downloads".into();a.layout();a.sync()},
 Event::UserEvent(Msg::Update(r))=>{a.checking=false;match r{Ok(Some(u))=>{a.update_status=format!("New version: {}",u.version);a.update=Some(u);a.panel="settings".into();a.layout();},Ok(None)=>{a.update_status="Latest version installed".into();a.update=None;},Err(e)=>a.update_status=format!("Update check failed: {e}")};a.sync()},
