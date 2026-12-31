@@ -23,13 +23,21 @@
 
 [Скачать общий релиз для Linux и Windows](https://github.com/Gamekompanet/Rusty/releases/latest). Для Windows нужен WebView2 Runtime; [исходники и инструкция](windows/README.md).
 
-## Публикация обоих дистрибутивов
+## Закладки в 0.6.7
 
-Каждый новый релиз vX.Y.Z содержит два файла: `rusty-X.Y.Z-x86_64.AppImage` для Linux и `rusty-X.Y.Z-windows-x86_64.exe` для Windows, плюс их манифесты SHA-256.
+Нажмите ☆, чтобы сохранить страницу. В редакторе можно изменить название и адрес. ★ показывает, что страница уже сохранена.
 
-При выпуске новой версии обновите код Windows (версию в windows/Cargo.toml и Cargo.lock) и проверенный Linux AppImage с dist/latest.txt одним коммитом. GitHub Actions проверяет совпадение номеров версий, целостность Linux, компилирует и тестирует Windows. Если одна платформа не готова, общий релиз не публикуется. Исходный Linux 0.6.0 в этом репозитории отсутствует; workflow принимает готовый проверенный AppImage, а не компилирует его автоматически. Не заменяйте существующие стабильные версии: увеличивайте номер.
+- В Windows нажмите Ctrl+D или откройте меню «…» на плитке.
+- На Android TV нажмите OK для перехода или удерживайте OK для редактирования.
+- В Linux нажмите звезду и выберите сохранённую страницу из списка. Чтобы добавить другой адрес, выберите «+ Новая закладка».
 
-Windows 0.6.0 читает отдельный совместимый псевдоним windows-latest, который зеркало обновляет после выхода общего релиза. Linux продолжает читать latest.txt общего стабильного релиза.
+## Автоматическая публикация
+
+После обновления основной ветки GitHub Actions собирает AppImage, EXE и APK. Для нового выпуска поднимите версии в манифестах и файлах блокировки Cargo всех трёх платформ, а также в AndroidManifest.xml и MainActivity.java. Модуль GTK пересобирается поверх проверенной базы Linux 0.6.6. Пока база допускает номер из пяти символов вида X.Y.Z.
+
+Для стабильного APK используются секреты Actions `RUSTY_ANDROID_KEYSTORE_BASE64` (исходный PKCS12 в Base64 с псевдонимом rusty-android) и `RUSTY_ANDROID_KEYSTORE_PASSWORD`. Значения должны храниться только в защищённом хранилище. Допустим и заранее подписанный APK нужной версии в dist. Проверка сверяет сертификат с предыдущим выпуском.
+
+Если подпись недоступна, после тестов публикуется отдельный Preview. Тестовый APK предназначен для эмулятора или устройства без установленного Rusty. Не удаляйте установленную версию ради Preview. Стабильные обновления Linux и Android читают манифесты последнего стабильного релиза, Windows использует зеркало windows-latest.
 
 ## Android TV / GP OS
 Rusty 0.6.5 introduces an Android APK for Android 8+ TV devices, using a native Android interface and shared Rust vault core. See [Android README](android/README.md). Every full release includes matching Linux, Windows and Android artifacts with SHA-256 manifests.
