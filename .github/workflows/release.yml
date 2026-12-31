@@ -170,8 +170,8 @@ jobs:
       - name: Sign release or isolate preview
         id: sign
         env:
-          KEY_B64: ${{ secrets.RUSTY_ANDROID_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
-          KEY_PASS: ${{ secrets.RUSTY_ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          KEY_B64: ${{ secrets.RUSTY_ANDROID_KEYSTORE_BASE64 || secrets.RUSTY_ANDROID_KEYSTORE_B64 || secrets.ANDROID_KEYSTORE_B64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.KEYSTORE_BASE64 }}
+          KEY_PASS: ${{ secrets.RUSTY_ANDROID_KEYSTORE_PASSWORD || secrets.RUSTY_ANDROID_KEYPASS || secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           VERSION: ${{ steps.apk.outputs.version }}
         run: |
           set -euo pipefail
@@ -212,6 +212,10 @@ jobs:
         timeout-minutes: 15
         run: |
           set -euo pipefail
+          # Restore the SDK preparation used by the existing Android TV validation job.
+          set +o pipefail
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses > /dev/null
+          set -o pipefail
           sdkmanager --sdk_root="$ANDROID_HOME" "emulator" "platform-tools" "system-images;android-29;android-tv;x86"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/rusty-avds"
           export ANDROID_USER_HOME="$RUNNER_TEMP/rusty-android-user"
