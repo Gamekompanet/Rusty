@@ -50,17 +50,34 @@ xdotool windowsize --sync "$wid" 850 600
 sleep 1
 import -window "$wid" "$out/home-850.png"
 if [[ "${TEST_BOOKMARKS:-0}" == 1 ]]; then
-  tab_plus(){ /usr/bin/python3 tools/find-accessible.py 'Добавить вкладку' --exact; }
-  read -r x1 y1 < <(tab_plus)
+  # Notebook action widgets are internal GTK children. Locate the actual
+  # plus glyph on the fixed-size Xvfb screen, then use a physical click.
+  tab_plus(){
+    import -window "$wid" "$out/tabs-$1.png"
+    convert "$out/tabs-$1.png" -crop 850x30+0+56 +repage -depth 8 gray:- |
+      python3 -c '
+import sys
+pixels=sys.stdin.buffer.read()
+assert len(pixels)==850*30
+# Find the rightmost bright horizontal and vertical strokes in the header.
+for x in range(843,100,-1):
+ for y in range(4,26):
+  if all(pixels[(y+i)*850+x]>100 and pixels[y*850+x+i]>100 for i in range(-4,5)):
+   print(x,y+56)
+   sys.exit(0)
+raise SystemExit("Missing tab plus")'
+  }
+  read -r x1 y1 < <(tab_plus one)
   echo "Tab plus at $x1 $y1"
-  xdotool mousemove "$x1" "$y1" click 1
+  (( x1 > 160 && x1 < 270 ))
+  xdotool mousemove --window "$wid" "$x1" "$y1" click 1
   sleep 1
-  read -r x2 y2 < <(tab_plus)
+  read -r x2 y2 < <(tab_plus two)
   echo "Second tab plus at $x2 $y2"
-  (( x2 > x1 + 40 ))
+  (( x2 > x1 + 100 && x2 < x1 + 240 ))
   xdotool key ctrl+w
   sleep .7
-  read -r x3 y3 < <(tab_plus)
+  read -r x3 y3 < <(tab_plus restored)
   (( x3 == x1 ))
 fi
 xdotool key ctrl+t
