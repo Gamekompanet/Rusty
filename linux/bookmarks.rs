@@ -2,6 +2,7 @@ use super::*;
 type Links = Vec<[String; 2]>;
 
 extern "C" {
+    fn gtk_button_get_label(w:P) -> *const c_char;
     fn gtk_entry_get_type() -> usize;
     fn gtk_widget_activate(w: P) -> c_int;
     fn gtk_widget_set_tooltip_text(w: P, s: *const c_char);
@@ -60,10 +61,23 @@ unsafe fn address(bar: P) -> Option<P> {
     widgets.into_iter().find(|&w|is_a(w,gtk_entry_get_type()))
 }
 
+thread_local! {
+    static SAVED: RefCell<Option<Links>> = RefCell::new(None);
+}
+unsafe fn refresh(star:P,bar:P) {
+    let saved = address(bar).and_then(|e|normalize(&text(gtk_entry_get_text(e))))
+        .is_some_and(|(url,_)|SAVED.with(|cache|cache.borrow_mut()
+            .get_or_insert_with(||read().unwrap_or_default()).iter().any(|q|q[1]==url)));
+    let label=if saved {"★"} else {"☆"};
+    if text(gtk_button_get_label(star))!=label { gtk_button_set_label(star,c(label).as_ptr()); }
+}
+
 pub unsafe fn toolbar(bar: P) {
     if !is_a(bar,gtk_box_get_type()) { return; }
     let items=children(bar);
-    if items.iter().any(|&w|text(gtk_widget_get_name(w))=="rusty-bookmarks"){return}
+    if let Some(&star)=items.iter().find(|&&w|text(gtk_widget_get_name(w))=="rusty-bookmarks"){
+        refresh(star,bar);return
+    }
     let star=gtk_button_new_with_label(c"☆".as_ptr());
     gtk_widget_set_name(star,c"rusty-bookmarks".as_ptr());
     let tip=c(tr("Закладки","Bookmarks"));
@@ -144,8 +158,18 @@ unsafe extern "C" fn clicked(_:P,bar:P) {
         if data.is_none() || read()!=data || write(&next).is_err(){
             error(tr("Не удалось сохранить. Откройте закладки заново.","Cannot save. Reopen bookmarks."));continue
         }
+        SAVED.with(|cache|*cache.borrow_mut()=Some(next));
         break
     }
     gtk_widget_destroy(dialog);
     g_object_unref(entry);
+}
+
+#[test]
+fn bookmark_addresses() {
+    assert_eq!(normalize("example.org").unwrap().0,"https://example.org/");
+    assert_eq!(normalize("http://localhost:8000?q=1#test").unwrap().0,"http://localhost:8000/?q=1#test");
+    for v in ["","two words","javascript:alert(1)","file:///tmp/x","https://user:pw@example.org"] {
+        assert!(normalize(v).is_none());
+    }
 }

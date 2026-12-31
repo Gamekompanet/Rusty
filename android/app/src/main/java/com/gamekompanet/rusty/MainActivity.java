@@ -53,7 +53,7 @@ public final class MainActivity extends Activity {
   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   prefs=getSharedPreferences("rusty",MODE_PRIVATE);accent=prefs.getInt("accent",0xffff935e);language=prefs.getString("lang","ru");
   try{JSONArray a=new JSONArray(prefs.getString("downloads","[]"));for(int i=0;i<a.length();i++)downloads.add(a.getLong(i));}catch(Exception ignored){}
-  loadWallpaper();tabs.add(new Tab());makeChrome();select(0);homeSearch.requestFocus();
+  migrateBookmarks();loadWallpaper();tabs.add(new Tab());makeChrome();select(0);homeSearch.requestFocus();
   periodicCheck=()->{if(prefs.getBoolean("autoUpdate",true))checkUpdate(false);timer.postDelayed(periodicCheck,6*60*60*1000L);};timer.postDelayed(periodicCheck,3000);
  }
  private GradientDrawable rounded(int c,int radius,int border){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(radius));if(border!=0)d.setStroke(dp(1.2f),border);return d;}
@@ -255,9 +255,9 @@ public final class MainActivity extends Activity {
     tile=chip("+",tr("Добавить сайт","Add site"),()->editBookmark(null,"",""));font(tile,24);
    }else{
     String[] item=items.get(i);
-    String name=item[0];
-    String initial=name.substring(0,name.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT);
-    tile=chip(initial+"\n"+name,name,()->go(item[1]));
+    String siteName=item[0];
+    String initial=siteName.substring(0,siteName.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT);
+    tile=chip(initial+"\n"+siteName,siteName,()->go(item[1]));
     tile.setSingleLine(false);tile.setMaxLines(2);tile.setGravity(Gravity.CENTER);
     tile.setPadding(dp(6),0,dp(6),0);
     tile.setOnLongClickListener(v->{editBookmark(item,item[0],item[1]);return true;});
@@ -280,6 +280,25 @@ public final class MainActivity extends Activity {
   }catch(Exception e){return "";}
  }
  private String hostOf(String u){return Uri.parse(u).getHost().replaceFirst("^www\\.","");}
+ private void migrateBookmarks(){
+  if(!prefs.contains("bookmarks")||prefs.getBoolean("marksMigrated067",false))return;
+  try{
+   JSONArray legacy=new JSONArray(prefs.getString("bookmarks","[]"));
+   ArrayList<String[]> links=quickLinks();
+   HashSet<String> seen=new HashSet<>();
+   for(String[] pair:links)seen.add(pair[1]);
+   for(int i=0;i<legacy.length();i++){
+    String u=bookmarkUrl(legacy.optString(i,""));
+    if(!u.isEmpty()&&seen.add(u))links.add(new String[]{hostOf(u),u});
+   }
+   prefs.edit().putString("quick",encodeMarks(links)).putBoolean("marksMigrated067",true).apply();
+  }catch(JSONException ignored){/* Leave original preferences intact. */}
+ }
+ private String encodeMarks(ArrayList<String[]> list)throws JSONException{
+  JSONArray a=new JSONArray();
+  for(String[] x:list)a.put(new JSONObject().put("name",x[0]).put("url",x[1]));
+  return a.toString();
+ }
  private ArrayList<String[]> quickLinks(){
   ArrayList<String[]> out=new ArrayList<>();
   if(!prefs.contains("quick")){
@@ -332,9 +351,7 @@ public final class MainActivity extends Activity {
    if(next==null)list.remove(i);else list.set(i,next);break;
   }
   try{
-   JSONArray a=new JSONArray();
-   for(String[] x:list)a.put(new JSONObject().put("name",x[0]).put("url",x[1]));
-   prefs.edit().putString("quick",a.toString()).apply();
+   prefs.edit().putString("quick",encodeMarks(list)).apply();
   }catch(JSONException e){toast(tr("Ошибка сохранения","Save failed"));return;}
   d.dismiss();hideKeyboard();
   if(tab().view==null)select(active);else sync();

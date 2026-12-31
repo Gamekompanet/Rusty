@@ -49,6 +49,22 @@ for _ in $(seq 1 50); do
   sleep .3
 done
 [[ "$title" == *"Rusty UI smoke OK"* ]] || { echo "Local page did not load, title=$title"; cat "$out/browser.log"; exit 1; }
+if [[ "${TEST_BOOKMARKS:-0}" == 1 ]]; then
+  click_named(){
+    local pos
+    pos=$(/usr/bin/python3 tools/find-accessible.py "$1" --exact)
+    read -r x y <<< "$pos"
+    xdotool mousemove --sync "$x" "$y" click 1
+    sleep .5
+  }
+  click_named Закладки
+  click_named Сохранить
+  marks="$XDG_DATA_HOME/rusty/bookmarks.json"
+  grep -F 'http://127.0.0.1:18766/' "$marks"
+  click_named Закладки
+  click_named Удалить
+  grep -Fx '[]' "$marks"
+fi
 xdotool key ctrl+w
 sleep 1
 import -window "$wid" "$out/after-close.png"

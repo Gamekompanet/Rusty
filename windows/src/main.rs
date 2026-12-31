@@ -101,7 +101,7 @@ fn ui(&mut self,mut raw:String,flow:&mut ControlFlow){let Ok(c)=serde_json::from
 "reorder"=>{if let Some((a,b))=c.value.split_once(':'){if let (Some(x),Some(y))=(a.parse().ok().and_then(|id|self.index(id)),b.parse().ok().and_then(|id|self.index(id))){let t=self.tabs.remove(x);self.tabs.insert(y.min(self.tabs.len()),t);self.sync();}}},
 "address"=>{let _=self.chrome.focus();let _=self.chrome.evaluate_script("window.focusAddress()");},
 "back"|"forward"|"reload"=>{if let Some(v)=&self.tabs[i].view{unsafe{let w=v.webview();let _=match c.cmd.as_str(){"back"=>w.GoBack(),"forward"=>w.GoForward(),_ if self.tabs[i].info.loading=>w.Stop(),_=>w.Reload()};}}},
- "bookmark_current"=>{let _=self.chrome.evaluate_script("document.getElementById('star').click()");},
+ "bookmark_current"=>{let _=self.chrome.focus();let _=self.chrome.evaluate_script("document.getElementById('star').click()");},
  "bookmark_save"|"bookmark_remove"=>{
     if let Ok([old,name,url])=serde_json::from_str::<[String;3]>(&c.value){
         let links=&mut self.settings.quick;
