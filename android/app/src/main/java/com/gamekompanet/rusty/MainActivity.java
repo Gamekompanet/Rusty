@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
  static { System.loadLibrary("rusty_android"); }
  private static native String nativeTarget(String input);
  private static native String nativeVault(String dir,String cmd,String payload);
- static final String VERSION="0.6.8", PACKAGE="com.gamekompanet.rusty";
+ static final String VERSION="0.6.9", PACKAGE="com.gamekompanet.rusty";
  static final String ROOT="https://github.com/Gamekompanet/Rusty/releases/latest/download/";
  static final String CERT="ad4656d86967e9b411145299cd23733384650ef49a38aaa312ddb58908edcbd9";
  private final int BG=0xff15161c, BAR=0xff1e2028, CARD=0xff30323d, FG=0xfffaf5f2, MUTED=0xffbfc0cc;
@@ -131,7 +131,7 @@ public final class MainActivity extends Activity {
  private Tab tab(){return tabs.get(active);}
  private void renderTabs(){
   tabsRow.removeAllViews();
-  int tabWidth=Math.max(138,Math.min(190,(int)((getResources().getDisplayMetrics().widthPixels-dp(12))/(float)dp(100)*100/tabs.size())-4));
+  int tabWidth=Math.max(138,Math.min(190,(int)((getResources().getDisplayMetrics().widthPixels-dp(52))/(float)dp(100)*100/tabs.size())-4));
   for(int i=0;i<tabs.size();i++){
    final int index=i;Tab t=tabs.get(i);boolean selected=index==active;
    LinearLayout item=row();item.setBackground(rounded(selected?0xff30313a:0xff171820,8,selected?0xff484a55:0));
@@ -146,6 +146,12 @@ public final class MainActivity extends Activity {
    tabsRow.addView(wrap);gap(tabsRow,4);
    if(selected)wrap.post(()->{if(wrap.isAttachedToWindow()&&tab()==t)wrap.requestRectangleOnScreen(new Rect(0,0,wrap.getWidth(),wrap.getHeight()),true);});
   }
+  Button add=button("+",tr("Добавить вкладку","Add tab"),()->newTab(""),false);
+  add.setPadding(0,0,0,0);font(add,20);add.setBackground(surface(0,0,8,false));
+  tabsRow.addView(add,new LinearLayout.LayoutParams(dp(32),dp(30)));
+  if(active==tabs.size()-1)add.post(()->{
+   if(add.isAttachedToWindow())add.requestRectangleOnScreen(new Rect(0,0,add.getWidth(),add.getHeight()),true);
+  });
  }
  private void focusContent(){if(tab().view!=null)tab().view.requestFocus();else if(homeSearch!=null)homeSearch.requestFocus();}
  private void sync(){

@@ -49,6 +49,20 @@ xdotool mousemove --window "$wid" 20 110
 xdotool windowsize --sync "$wid" 850 600
 sleep 1
 import -window "$wid" "$out/home-850.png"
+if [[ "${TEST_BOOKMARKS:-0}" == 1 ]]; then
+  tab_plus(){ /usr/bin/python3 tools/find-accessible.py 'Добавить вкладку' --exact; }
+  read -r x1 y1 < <(tab_plus)
+  echo "Tab plus at $x1 $y1"
+  xdotool mousemove "$x1" "$y1" click 1
+  sleep 1
+  read -r x2 y2 < <(tab_plus)
+  echo "Second tab plus at $x2 $y2"
+  (( x2 > x1 + 40 ))
+  xdotool key ctrl+w
+  sleep .7
+  read -r x3 y3 < <(tab_plus)
+  (( x3 == x1 ))
+fi
 xdotool key ctrl+t
 sleep .5
 xdotool key ctrl+w

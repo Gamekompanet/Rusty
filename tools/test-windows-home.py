@@ -13,6 +13,16 @@ with sync_playwright() as pw:
   errors=[];p.on('pageerror',lambda e: errors.append(str(e)))
   p.add_init_script("window.ipc={calls:[],postMessage:s=>window.ipc.calls.push(JSON.parse(s))}")
   p.goto(root.as_uri());p.evaluate('s=>window.setState(s)',state);p.wait_for_timeout(200)
+  for count in [1,2,18,1]:
+   p.evaluate("""([s,n])=>setState({...s,active:n,tabs:Array.from({length:n},(_,i)=>({...s.tabs[0],id:i+1}))})""",[state,count])
+   plus=p.locator('#tabPlus')
+   rect=plus.bounding_box()
+   last=p.locator('#tabItems .tab').last.bounding_box()
+   assert abs(rect['x']-last['x']-last['width']-4)<2,(rect,last)
+   assert rect['x']+rect['width']<=w and p.locator('#plus').is_visible()
+   p.evaluate("window.ipc.calls=[]")
+   plus.click()
+   assert p.evaluate("window.ipc.calls.filter(c=>c.cmd==='new').length===1")
   boxes=p.evaluate("""()=>Object.fromEntries(['bar','tabs','home','searchform','bookmarks','bookmarkList','sunDisc','body'].map(x=>{let r=document.getElementById(x).getBoundingClientRect();return[x,[r.left,r.top,r.right,r.bottom]]}))""")
   print(w,h,boxes,'errors',errors)
   assert not errors
