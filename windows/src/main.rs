@@ -28,7 +28,9 @@ fn target(s:&str)->String{let s=s.trim();let lo=s.to_lowercase();if s.is_empty()
 fn safe_web(u:&str)->bool{u.starts_with("http://")||u.starts_with("https://")}
 fn home_dir()->PathBuf{env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_else(env::temp_dir)}
 fn app_dir()->PathBuf{env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(home_dir).join("rusty")}
-fn load_settings(dir:&Path)->Settings{let mut s:Settings=fs::read(dir.join("settings.json")).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();s.bookmarks.retain(|b|safe_web(b));s.quick.retain(|q|q.len()==2&&safe_web(&q[1]));if !valid_accent(&s.accent){s.accent="#ff935e".into()}s.wallpaper&=dir.join("wallpaper.data").is_file();s}
+fn load_settings(dir:&Path)->Settings{let mut s:Settings=fs::read(dir.join("settings.json")).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();s.bookmarks.retain(|b|safe_web(b));s.quick.retain(|q|q.len()==2&&safe_web(&q[1]));for url in std::mem::take(&mut s.bookmarks){
+    if !s.quick.iter().any(|q|q[1]==url){s.quick.push([String::new(),url]);}
+}if !valid_accent(&s.accent){s.accent="#ff935e".into()}s.wallpaper&=dir.join("wallpaper.data").is_file();s}
 fn valid_accent(s:&str)->bool{s.len()==7&&s.starts_with('#')&&s.as_bytes()[1..].iter().all(|b|b.is_ascii_hexdigit())}
 fn valid_wallpaper(s:&str)->bool{let Some(data)=s.strip_prefix("data:image/jpeg;base64,")else{return false};!data.is_empty()&&data.len()<=8*1024*1024&&data.len()%4==0&&data.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'+'|b'/'|b'='))&&data.starts_with("/9j/")}
 fn save_wallpaper(dir:&Path,data:&str)->Result<(),String>{if !valid_wallpaper(data){return Err("Invalid or oversized wallpaper".into())}fs::create_dir_all(dir).map_err(|e|e.to_string())?;let tmp=dir.join("wallpaper.data.tmp");fs::write(&tmp,data).map_err(|e|e.to_string())?;fs::rename(tmp,dir.join("wallpaper.data")).map_err(|e|e.to_string())}
@@ -52,7 +54,7 @@ fn keyboard_hooks(view:&WebView,proxy:EventLoopProxy<Msg>)->windows::core::Resul
         let Some(args)=args else{return Ok(())};let mut kind=COREWEBVIEW2_KEY_EVENT_KIND::default();args.KeyEventKind(&mut kind)?;
         if kind!=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN&&kind!=COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN{return Ok(())}
         let mut key=0;args.VirtualKey(&mut key)?;let ctrl=GetKeyState(0x11)<0;let alt=GetKeyState(0x12)<0;
-        let cmd=if ctrl{match key{0x54=>"new",0x57=>"close_current",0x4c=>"address",0x4a=>"downloads",0xbc=>"settings",0x52=>"reload",0xbb|0x6b=>"zoom_in",0xbd|0x6d=>"zoom_out",0x30=>"zoom_reset",_=>""}}else if alt{match key{0x25=>"back",0x27=>"forward",0x24=>"home",_=>""}}else if key==0x74{"reload"}else{""};
+        let cmd=if ctrl{match key{0x44=>"bookmark_current",0x54=>"new",0x57=>"close_current",0x4c=>"address",0x4a=>"downloads",0xbc=>"settings",0x52=>"reload",0xbb|0x6b=>"zoom_in",0xbd|0x6d=>"zoom_out",0x30=>"zoom_reset",_=>""}}else if alt{match key{0x25=>"back",0x27=>"forward",0x24=>"home",_=>""}}else if key==0x74{"reload"}else{""};
         if !cmd.is_empty(){args.SetHandled(true)?;let _=proxy.send_event(Msg::Ui(serde_json::json!({"cmd":cmd,"value":""}).to_string()));}Ok(())
     })),&mut Default::default())?;}Ok(())
 }
@@ -99,9 +101,26 @@ fn ui(&mut self,mut raw:String,flow:&mut ControlFlow){let Ok(c)=serde_json::from
 "reorder"=>{if let Some((a,b))=c.value.split_once(':'){if let (Some(x),Some(y))=(a.parse().ok().and_then(|id|self.index(id)),b.parse().ok().and_then(|id|self.index(id))){let t=self.tabs.remove(x);self.tabs.insert(y.min(self.tabs.len()),t);self.sync();}}},
 "address"=>{let _=self.chrome.focus();let _=self.chrome.evaluate_script("window.focusAddress()");},
 "back"|"forward"|"reload"=>{if let Some(v)=&self.tabs[i].view{unsafe{let w=v.webview();let _=match c.cmd.as_str(){"back"=>w.GoBack(),"forward"=>w.GoForward(),_ if self.tabs[i].info.loading=>w.Stop(),_=>w.Reload()};}}},
- "quick_add"=>{let v=c.value.trim();if safe_web(v){let host=v.split(['/', '?','#']).next().unwrap_or(v).trim_start_matches("https://").trim_start_matches("http://").to_string();let name=host.trim_start_matches("www.").to_string();if self.settings.quick.iter().any(|q|q[1]==v){self.settings.quick.retain(|q|q[1]!=v);}else if self.settings.quick.len()<24{self.settings.quick.push([name,v.into()]);}save_settings(&self.dir,&self.settings);self.sync();}},
+ "bookmark_current"=>{let _=self.chrome.evaluate_script("document.getElementById('star').click()");},
+ "bookmark_save"|"bookmark_remove"=>{
+    if let Ok([old,name,url])=serde_json::from_str::<[String;3]>(&c.value){
+        let links=&mut self.settings.quick;
+        if c.cmd=="bookmark_remove" {
+            links.retain(|q|q[1]!=old);
+        } else {
+            if !safe_web(&url)||url.chars().any(|x|x.is_control()||x.is_whitespace())||name.trim().is_empty(){return}
+            if links.iter().any(|q|q[1]==url&&q[1]!=old){return}
+            let item=[name,url];
+            if old.is_empty(){links.push(item)}
+            else if let Some(q)=links.iter_mut().find(|q|q[1]==old){*q=item}
+            else{return}
+        }
+        save_settings(&self.dir,&self.settings);
+        self.panel("");
+    }
+ },
 "zoom_in"|"zoom_out"|"zoom_reset"=>{let t=&mut self.tabs[i];t.zoom=match c.cmd.as_str(){"zoom_in"=>(t.zoom+0.1).min(3.0),"zoom_out"=>(t.zoom-0.1).max(0.3),_=>1.0};if let Some(v)=&t.view{let _=v.zoom(t.zoom);}},
-"downloads"|"settings"=>self.panel(&c.cmd),"panel" if matches!(c.value.as_str(),""|"settings"|"downloads"|"theme"|"vault")=>self.panel(&c.value),
+"downloads"|"settings"=>self.panel(&c.cmd),"panel" if matches!(c.value.as_str(),""|"settings"|"downloads"|"theme"|"vault"|"bookmark")=>self.panel(&c.value),
 "language" if matches!(c.value.as_str(),"ru"|"en")=>{self.settings.lang=c.value;save_settings(&self.dir,&self.settings);self.sync()},
 "proxy"=>{if c.value.is_empty()||parse_proxy(&c.value).is_some(){self.settings.proxy=c.value;save_settings(&self.dir,&self.settings);self.update_status="Proxy saved. Restart rusty.".into();}else{self.update_status="Use 127.0.0.1:PORT (local HTTP proxy).".into();}self.sync()},
 "theme_color" if valid_accent(&c.value)=>{self.settings.accent=c.value.to_lowercase();self.appearance_commit();},
