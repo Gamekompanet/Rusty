@@ -297,17 +297,38 @@ jobs:
           [[ "$lv" == "$v" && "$wv" == "$v" && "$ld" =~ ^[a-f0-9]{64}$ && "$wd" =~ ^[a-f0-9]{64}$ ]]
           printf '%s  %s\n%s  %s\n' "$ld" "$linux" "$wd" "$win" | sha256sum --check
           current=$(gh release view --json tagName --jq '.tagName')
+          if [[ "$current" == "$tag" ]]; then
+            echo "Version $tag is already published; use a new version."
+            exit 0
+          fi
           if [[ "$current" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             newest=$(printf '%s\n' "$current" "$tag" | sort -V | tail -1)
             [[ "$newest" == "$tag" ]] || exit 0
           fi
           [[ "$v" == "$(sed -n 's/^version = "\([^"]*\)"/\1/p' windows/Cargo.toml)" ]]
+          notes="Закладки в Rusty $v. Сохранение и редактирование через звезду, Ctrl+D в Windows, проверка адресов и защита от дублей."
           if [[ "$STABLE" != true ]]; then
-            preview="$tag-preview"
-            if gh release view "$tag" >/dev/null 2>&1 || gh release view "$preview" >/dev/null 2>&1; then exit 0; fi
-            mv "$apk" "dist/rusty-$v-android-preview.apk"
-            gh release create "$preview" "$linux" "$win" "dist/rusty-$v-android-preview.apk" --target "$GITHUB_SHA" --prerelease --latest=false --title "Rusty $v Preview" --notes "Закладки для Linux, Windows и Android TV. Тестовый APK подписан отдельно. Для проверки используйте эмулятор или устройство без установленного Rusty. Не удаляйте текущую версию. Автообновление отключено для этого выпуска."
-            exit 0
+            # Keep the last signed TV release available through releases/latest/download.
+            # Never include the ephemeral emulator build in the stable channel.
+            source_tag="$current"
+            if [[ "$source_tag" == *-preview ]]; then
+              source_tag=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+[.][0-9]+[.][0-9]+$' | sort -V | tail -1)
+            fi
+            [[ "$source_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            mkdir -p signed-tv
+            gh release download "$source_tag" --pattern latest-android.txt --dir signed-tv
+            amanifest=signed-tv/latest-android.txt
+            read -r av ad < "$amanifest"
+            [[ "$av" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$ad" =~ ^[0-9a-f]{64}$ ]]
+            apk="signed-tv/rusty-$av-android.apk"
+            gh release download "$source_tag" --pattern "$(basename "$apk")" --dir signed-tv
+            printf '%s  %s\n' "$ad" "$apk" | sha256sum --check
+            verifier=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+            "$verifier" verify --print-certs "$apk" > signed-tv/cert.txt
+            grep -F 'certificate SHA-256 digest: ad4656d86967e9b411145299cd23733384650ef49a38aaa312ddb58908edcbd9' signed-tv/cert.txt
+            notes="$notes Обновление $v доступно для Linux и Windows. Для Android TV сохранён стабильный подписанный APK $av без изменений."
+          else
+            notes="$notes На Android TV удерживайте OK на плитке для редактирования."
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
             # Existing release: migration or idempotent retry, never overwrite a stable build.
@@ -327,7 +348,7 @@ jobs:
               fi
             done
           else
-            gh release create "$tag" "$linux" dist/latest.txt "$win" "$wmanifest" "$apk" "$amanifest" --target "$GITHUB_SHA" --title "rusty $v" --notes "Linux x86_64 AppImage • Windows 10/11 x64 EXE • Android TV / GP OS APK (Android 8+, ARM32/ARM64/x86/x64). SHA-256 manifests included." --latest
+            gh release create "$tag" "$linux" dist/latest.txt "$win" "$wmanifest" "$apk" "$amanifest" --target "$GITHUB_SHA" --title "Rusty $v" --notes "$notes" --latest
           fi
           # 0.6.0 Windows already uses this fixed alias, keep it current as a compatibility mirror.
           # It stays prerelease and cannot replace the main Linux/Windows stable release.
@@ -345,4 +366,5 @@ jobs:
           cmp "$wmanifest" verified/latest-windows.txt
           cmp "$amanifest" verified/latest-android.txt
           printf '%s  %s\n' "$ad" "verified/$(basename "$apk")" | sha256sum --check
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" == "$tag" ]]
           gh release view "$tag" --json url,assets --jq '{url: .url, assets: [.assets[].name]}'
