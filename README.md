@@ -37,7 +37,7 @@
 
 Для стабильного APK используются секреты Actions `RUSTY_ANDROID_KEYSTORE_BASE64` (исходный PKCS12 в Base64 с псевдонимом rusty-android) и `RUSTY_ANDROID_KEYSTORE_PASSWORD`. Значения должны храниться только в защищённом хранилище. Допустим и заранее подписанный APK нужной версии в dist. Проверка сверяет сертификат с предыдущим выпуском.
 
-Если подпись недоступна, после тестов публикуется отдельный Preview. Тестовый APK предназначен для эмулятора или устройства без установленного Rusty. Не удаляйте установленную версию ради Preview. Стабильные обновления Linux и Android читают манифесты последнего стабильного релиза, Windows использует зеркало windows-latest.
+Если нет ключа подписи для новой версии Android TV, GitHub публикует стабильные сборки Linux и Windows вместе с последним проверенным APK и его прежним манифестом. Номер версии Android указан в описании релиза. Сборка для эмулятора остаётся в Actions. Стабильные обновления Linux и Android читают манифесты последнего стабильного релиза, Windows использует зеркало windows-latest.
 
 ## Android TV / GP OS
 Rusty 0.6.5 introduces an Android APK for Android 8+ TV devices, using a native Android interface and shared Rust vault core. See [Android README](android/README.md). Every full release includes matching Linux, Windows and Android artifacts with SHA-256 manifests.
