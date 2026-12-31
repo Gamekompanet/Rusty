@@ -3,7 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 base="$PWD/dist/rusty-0.6.6-x86_64.AppImage"
-out="$PWD/dist/rusty-0.6.7-x86_64.AppImage"
+version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' linux/Cargo.toml)
+[[ "$version" =~ ^[0-9]\.[0-9]\.[0-9]$ ]] || { echo "AppImage base requires a five-byte version"; exit 1; }
+out="$PWD/dist/rusty-$version-x86_64.AppImage"
 echo "d7e2089de9dab271730f4e34673982ba2aadd8a862a4c433a4cdcf4f89cffaec  $base" | sha256sum -c
 chmod +x "$base"
 tmp=$(mktemp -d)
@@ -29,14 +31,14 @@ fi
 exec "$base/usr/bin/rusty" "$@"
 APP
 chmod +x "$tmp/squashfs-root/AppRun"
-python3 - "$tmp/squashfs-root/usr/bin/rusty" <<'PY'
+python3 - "$tmp/squashfs-root/usr/bin/rusty" "$version" <<'PY'
 from pathlib import Path
 import sys
 p=Path(sys.argv[1]);b=p.read_bytes()
 needle=b'https://github.com/Gamekompanet/Rusty/releases/latest/download/latest.txt0.6.6rusty-'
 assert b.count(needle)==1 and b.count(b'0.6.6')==1
-c=b.replace(needle,needle.replace(b'0.6.6',b'0.6.7'))
-assert len(c)==len(b) and sum(x!=y for x,y in zip(b,c))==1
+c=b.replace(needle,needle.replace(b'0.6.6',sys.argv[2].encode()))
+assert len(c)==len(b) and c!=b
 p.write_bytes(c)
 PY
 offset=$("$base" --appimage-offset)
@@ -44,4 +46,4 @@ head -c "$offset" "$base" > "$out"
 "${MKSQUASHFS:-mksquashfs}" "$tmp/squashfs-root" "$tmp/root.squashfs" -noappend -all-root -comp gzip -processors 1 -no-progress >/dev/null
 cat "$tmp/root.squashfs" >> "$out"
 chmod +x "$out"
-printf '0.6.7 %s\n' "$(sha256sum "$out" | cut -d' ' -f1)" > dist/latest.txt
+printf '%s %s\n' "$version" "$(sha256sum "$out" | cut -d' ' -f1)" > dist/latest.txt

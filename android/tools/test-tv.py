@@ -43,7 +43,7 @@ def close_keyboard():
 def screen(name):
     with open(name,'wb') as f:subprocess.run(['adb','exec-out','screencap','-p'],stdout=f,check=True,timeout=15)
 apk=os.environ['RUSTY_ANDROID_APK']
-print(adb('install','-r','dist/rusty-0.6.5-android.apk'))
+if os.getenv('RUSTY_STABLE','true')=='true': print(adb('install','-r','dist/rusty-0.6.6-android.apk'))
 print(adb('install','-r',apk))
 print(adb('shell','am','start','-a','android.intent.action.MAIN','-c','android.intent.category.LEANBACK_LAUNCHER','-n','com.gamekompanet.rusty/.MainActivity'))
 find('Пароли','Button',60);find('Настройки','Button');screen('tv-home.png')
@@ -59,7 +59,13 @@ assert n.get('focused')=='true', 'remote MENU should focus address'
 adb('shell','input','text','http://127.0.0.1:18767/index.html')
 key(66)
 find('Rusty TV smoke OK',secs=45);screen('tv-page.png')
+click('Добавить закладку','Button');click('Сохранить','Button')
+find('Изменить закладку','Button')
 click('Главная','Button');find('Пароли','Button')
+click('Rusty TV smoke OK','Button')
+click('Изменить закладку','Button');click('Удалить','Button')
+find('Добавить закладку','Button')
+click('Главная','Button')
 click('Пароли','Button')
 fill('Мастер-пароль','test-only-master-482')
 fill('Повторите пароль','test-only-master-482')
